@@ -19,7 +19,7 @@ const VIEW_H: f64 = 600.0;
 const DEFAULT_WIDTH: i32 = 900;
 const STAGE_PADDING: f64 = 20.0;
 const LOOP_HOLD_SECONDS: f64 = 3.0;
-const CAMERA_ZOOM: f64 = 1.25;
+const CAMERA_ZOOM: f64 = 2.0;
 
 const MAG_RADIUS: f64 = 30.0;
 const MAG_CLIP_RADIUS: f64 = 27.0;
