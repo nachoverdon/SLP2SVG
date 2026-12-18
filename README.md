@@ -147,6 +147,10 @@ The suite covers model normalization (frame window, countdown, stock losses, act
 - The camera is fixed per stage; fighters far outside the blastzones are clipped.
 - Up to 4 fighters are supported (1v1 and 2v2, plus Ice Climbers follower).
 
+## Known issues
+
+- Sleep animation not implemented
+
 ## Third-party notices
 
 See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
