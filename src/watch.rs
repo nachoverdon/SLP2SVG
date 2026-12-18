@@ -4,34 +4,13 @@
 use crate::model::ModelOptions;
 use crate::replay::read_replay;
 use crate::svg::{render_match_svg, RenderOptions};
-use crate::util::{file_basename, file_stem, fixed, format_with_commas, resolve_path};
+use crate::util::{
+    file_basename, file_stem, find_slp_files, fixed, format_with_commas, resolve_path,
+};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
-fn find_replays(directory: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut results = Vec::new();
-    let entries = fs::read_dir(directory).map_err(|err| err.to_string())?;
-    for entry in entries {
-        let entry = entry.map_err(|err| err.to_string())?;
-        let path = entry.path();
-        let file_type = entry.file_type().map_err(|err| err.to_string())?;
-        if file_type.is_file()
-            && path
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .map(|ext| ext.eq_ignore_ascii_case("slp"))
-                .unwrap_or(false)
-        {
-            results.push(path);
-        } else if file_type.is_dir() {
-            results.extend(find_replays(&path)?);
-        }
-    }
-    results.sort();
-    Ok(results)
-}
 
 fn sleep(ms: u64) {
     if ms > 0 {
@@ -72,7 +51,7 @@ pub fn watch_replays<F: FnMut(&str)>(
 
     let mut pending: HashMap<PathBuf, PendingEntry> = HashMap::new();
     loop {
-        let files = match find_replays(&root) {
+        let files = match find_slp_files(&root, true) {
             Ok(files) => files,
             Err(err) => {
                 eprintln!("Scan failed: {err}");

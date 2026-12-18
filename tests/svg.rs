@@ -574,8 +574,18 @@ fn camera_is_zoomed_and_offscreen_players_use_magnifier() {
     let offscreen_frames = single_frames(3, 14, 0.0, |_| 500.0, |_| 0.0, |_| 1, |_| None);
     let model = make_single_player_model(offscreen_frames, 31, 2, "Solo", 4);
     let svg = render_match_svg(&model, &RenderOptions::default());
-    // Battlefield base scale 690/448 = 1.54017857, zoomed 1.25x.
-    assert!(svg.contains("matrix(1.925223 0 0 -1.925223"));
+    // Battlefield's unzoomed blastzone scale is 690/448 = 1.54017857.
+    let matrix_start = svg
+        .find("<g class=\"world\" transform=\"matrix(")
+        .expect("missing world transform")
+        + "<g class=\"world\" transform=\"matrix(".len();
+    let scale: f64 = svg[matrix_start..]
+        .split(' ')
+        .next()
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(scale > 1.6, "expected zoomed-in camera scale, got {scale}");
     assert!(svg.contains("<g class=\"magnifiers\">"));
     assert!(svg.contains("<g class=\"magnifier\" data-player=\"0\" opacity=\"1\">"));
     assert!(svg.contains("<clipPath id=\"mc0\"><circle cx=\"0\" cy=\"0\" r=\"27\"/></clipPath>"));

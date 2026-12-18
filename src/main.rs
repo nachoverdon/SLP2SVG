@@ -2,12 +2,12 @@ use slp2svg::model::ModelOptions;
 use slp2svg::replay::read_replay;
 use slp2svg::svg::{render_match_svg, RenderOptions};
 use slp2svg::util::{
-    escape_json, file_basename, file_stem, fixed, format_clock, format_with_commas, json_number,
-    looks_like_svg, resolve_path, round_half_up,
+    escape_json, file_basename, file_stem, find_slp_files, fixed, format_clock, format_with_commas,
+    json_number, looks_like_svg, resolve_path, round_half_up,
 };
 use slp2svg::watch::watch_replays;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -15,10 +15,14 @@ const HELP: &str = r#"slp2svg — convert Slippi (.slp) replays into animated, s
 
 Usage:
   slp2svg <replay.slp...> [options]
+  slp2svg --dir <folder> [--recursive] [options]
   slp2svg --watch <replay-dir> [options]
 
 Options:
+  --dir <folder>               Render every .slp file in a folder (aliases: --input-dir, --folder)
+  -r, --recursive              Include subfolders when using --dir
   -o, --out <path>             Output .svg file, or directory for multiple inputs / watch mode
+  --out-dir <dir>              Output directory (alias: --output-dir; cannot be combined with --out)
   --width <px>                 SVG width attribute (default 900)
   --height <px>                SVG height attribute (default proportional to viewBox)
   --from <frame>               First frame to render (default: the first available frame)
@@ -34,13 +38,18 @@ Options:
 Output paths:
   Single input without --out writes <replay>.svg next to the replay.
   With --out ending in .svg it is used as the file name; otherwise it is a directory.
+  --dir without an output directory writes each SVG next to its replay.
+  With --out/--out-dir in --dir mode, relative subfolders are preserved.
   Watch mode defaults to ./renders
 "#;
 
 #[derive(Default)]
 struct CliOptions {
     inputs: Vec<String>,
+    dir: Option<String>,
+    recursive: bool,
     out: Option<String>,
+    out_dir: Option<String>,
     width: Option<String>,
     height: Option<String>,
     from: Option<String>,
@@ -56,7 +65,10 @@ struct CliOptions {
 
 fn option_key(flag: &str) -> Option<&'static str> {
     Some(match flag {
+        "--dir" | "--input-dir" | "--folder" => "dir",
+        "-r" | "--recursive" => "recursive",
         "-o" | "--out" => "out",
+        "--out-dir" | "--output-dir" => "outDir",
         "--width" => "width",
         "--height" => "height",
         "--from" => "from",
@@ -73,11 +85,12 @@ fn option_key(flag: &str) -> Option<&'static str> {
 }
 
 fn is_flag_key(key: &str) -> bool {
-    matches!(key, "noTrails" | "json" | "quiet" | "help" | "version")
+    matches!(key, "recursive" | "json" | "quiet" | "help" | "version")
 }
 
 fn set_flag(options: &mut CliOptions, key: &str) {
     match key {
+        "recursive" => options.recursive = true,
         "json" => options.json = true,
         "quiet" => options.quiet = true,
         "help" => options.help = true,
@@ -88,7 +101,9 @@ fn set_flag(options: &mut CliOptions, key: &str) {
 
 fn set_value(options: &mut CliOptions, key: &str, value: String) {
     match key {
+        "dir" => options.dir = Some(value),
         "out" => options.out = Some(value),
+        "outDir" => options.out_dir = Some(value),
         "width" => options.width = Some(value),
         "height" => options.height = Some(value),
         "from" => options.from = Some(value),
@@ -174,7 +189,11 @@ fn int_option(value: Option<&str>, name: &str, min: i64) -> Result<Option<i64>, 
     Ok(Some(number as i64))
 }
 
-fn resolve_output_paths(inputs: &[String], out_option: Option<&str>) -> Vec<PathBuf> {
+fn resolve_output_paths(
+    inputs: &[String],
+    out_option: Option<&str>,
+    force_out_dir: bool,
+) -> Vec<PathBuf> {
     let mut outputs = Vec::new();
     if inputs.len() == 1 {
         let input = resolve_path(&inputs[0]);
@@ -183,7 +202,7 @@ fn resolve_output_paths(inputs: &[String], out_option: Option<&str>) -> Vec<Path
             let candidate_is_dir = fs::metadata(&candidate)
                 .map(|m| m.is_dir())
                 .unwrap_or(false);
-            if looks_like_svg(&candidate) && !candidate_is_dir {
+            if !force_out_dir && looks_like_svg(&candidate) && !candidate_is_dir {
                 candidate
             } else {
                 candidate.join(format!("{}.svg", file_stem(&input)))
@@ -306,32 +325,37 @@ fn summaries_json(summaries: &[Summary]) -> String {
     out
 }
 
+struct RenderJob {
+    input: PathBuf,
+    output: PathBuf,
+}
+
 fn run_render(
+    jobs: &[RenderJob],
     options: &CliOptions,
     render_options: &RenderOptions,
     input_options: &ModelOptions,
 ) -> bool {
-    let outputs = resolve_output_paths(&options.inputs, options.out.as_deref());
     let mut summaries: Vec<Summary> = Vec::new();
     let mut failed = false;
 
-    for (index, raw_input) in options.inputs.iter().enumerate() {
-        let input = resolve_path(raw_input);
-        let output = outputs[index].clone();
+    for job in jobs {
+        let input = &job.input;
+        let output = &job.output;
         let started = Instant::now();
         let render_result = (|| -> Result<(), String> {
-            let match_model = read_replay(&input, input_options)?;
+            let match_model = read_replay(input, input_options)?;
             if match_model.game_end.is_none() {
                 eprintln!(
                     "Warning: {} has no Game End event; rendering anyway (the replay may be incomplete).",
-                    file_basename(&input)
+                    file_basename(input)
                 );
             }
             let svg = render_match_svg(&match_model, render_options);
             if let Some(parent) = output.parent() {
                 fs::create_dir_all(parent).map_err(|err| format!("{err}"))?;
             }
-            fs::write(&output, &svg).map_err(|err| format!("{err}"))?;
+            fs::write(output, &svg).map_err(|err| format!("{err}"))?;
             let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
             let elapsed_ms = round_half_up(elapsed_ms) as i64;
             let bytes = svg.as_bytes().len();
@@ -364,7 +388,7 @@ fn run_render(
                     .map(|player| format!("{} ({})", player.name, player.character))
                     .collect::<Vec<_>>()
                     .join(" vs ");
-                println!("Rendered {} -> {}", file_basename(&input), output.display());
+                println!("Rendered {} -> {}", file_basename(input), output.display());
                 println!(
                     "  {} · {} frames ({}) · {}",
                     match_model.stage.name,
@@ -383,7 +407,7 @@ fn run_render(
         })();
         if let Err(error) = render_result {
             failed = true;
-            eprintln!("Failed to render {}: {}", file_basename(&input), error);
+            eprintln!("Failed to render {}: {}", file_basename(input), error);
         }
     }
 
@@ -391,6 +415,39 @@ fn run_render(
         println!("{}", summaries_json(&summaries));
     }
     failed
+}
+
+fn folder_jobs(
+    directory: &Path,
+    recursive: bool,
+    out_option: Option<&str>,
+) -> Result<Vec<RenderJob>, String> {
+    let root = resolve_path(&directory.to_string_lossy());
+    let files = find_slp_files(&root, recursive)
+        .map_err(|err| format!("Failed to read folder {}: {err}", root.display()))?;
+    if files.is_empty() {
+        return Err(format!("No .slp files found in {}", root.display()));
+    }
+    let out_root = out_option.map(resolve_path);
+    let mut jobs = Vec::with_capacity(files.len());
+    for file in files {
+        let output = if let Some(out_root) = &out_root {
+            let relative = file.strip_prefix(&root).unwrap_or(file.as_path());
+            let parent = relative.parent().unwrap_or_else(|| Path::new(""));
+            let mut output = out_root.join(parent);
+            output.push(format!("{}.svg", file_stem(&file)));
+            output
+        } else {
+            file.parent()
+                .map(|parent| parent.join(format!("{}.svg", file_stem(&file))))
+                .unwrap_or_else(|| PathBuf::from(format!("{}.svg", file_stem(&file))))
+        };
+        jobs.push(RenderJob {
+            input: file,
+            output,
+        });
+    }
+    Ok(jobs)
 }
 
 fn main() -> ExitCode {
@@ -411,6 +468,23 @@ fn main() -> ExitCode {
     if options.version {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
+    }
+
+    if options.out.is_some() && options.out_dir.is_some() {
+        eprintln!("Use either --out or --out-dir, not both.");
+        return ExitCode::from(2);
+    }
+    if options.dir.is_some() && options.watch.is_some() {
+        eprintln!("--dir cannot be combined with --watch.");
+        return ExitCode::from(2);
+    }
+    if options.recursive && options.dir.is_none() {
+        eprintln!("--recursive requires --dir.");
+        return ExitCode::from(2);
+    }
+    if options.dir.is_some() && !options.inputs.is_empty() {
+        eprintln!("Specify either --dir or replay files, not both.");
+        return ExitCode::from(2);
     }
 
     let mut render_options = RenderOptions::default();
@@ -452,8 +526,10 @@ fn main() -> ExitCode {
     input_options.from_frame = from_frame;
     input_options.to_frame = to_frame;
 
+    let out_option = options.out_dir.as_deref().or(options.out.as_deref());
+
     if let Some(watch_dir) = &options.watch {
-        let out_dir = resolve_path(options.out.as_deref().unwrap_or("./renders"));
+        let out_dir = resolve_path(out_option.unwrap_or("./renders"));
         let poll_ms = match int_option(options.poll.as_deref(), "poll", 50) {
             Ok(value) => value.unwrap_or(1000) as u64,
             Err(error) => {
@@ -489,15 +565,40 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
-    if options.inputs.is_empty() {
-        eprintln!("No replay file given.\n");
-        eprintln!("{HELP}");
-        return ExitCode::from(2);
-    }
-
-    if run_render(&options, &render_options, &input_options) {
-        ExitCode::from(1)
+    if let Some(directory) = &options.dir {
+        let jobs = match folder_jobs(Path::new(directory), options.recursive, out_option) {
+            Ok(jobs) => jobs,
+            Err(error) => {
+                eprintln!("{error}");
+                return ExitCode::from(1);
+            }
+        };
+        if run_render(&jobs, &options, &render_options, &input_options) {
+            ExitCode::from(1)
+        } else {
+            ExitCode::SUCCESS
+        }
     } else {
-        ExitCode::SUCCESS
+        if options.inputs.is_empty() {
+            eprintln!("No replay file given.\n");
+            eprintln!("{HELP}");
+            return ExitCode::from(2);
+        }
+        let force_out_dir = options.out_dir.is_some();
+        let outputs = resolve_output_paths(&options.inputs, out_option, force_out_dir);
+        let jobs: Vec<RenderJob> = options
+            .inputs
+            .iter()
+            .zip(outputs)
+            .map(|(input, output)| RenderJob {
+                input: resolve_path(input),
+                output,
+            })
+            .collect();
+        if run_render(&jobs, &options, &render_options, &input_options) {
+            ExitCode::from(1)
+        } else {
+            ExitCode::SUCCESS
+        }
     }
 }

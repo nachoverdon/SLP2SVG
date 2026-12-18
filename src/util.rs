@@ -160,6 +160,7 @@ pub fn percent_value(percent: Option<f64>) -> String {
     }
 }
 
+use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 /// Resolve a path against the current working directory and lexically clean
@@ -208,4 +209,32 @@ pub fn looks_like_svg(path: &Path) -> bool {
     path.to_string_lossy()
         .to_ascii_lowercase()
         .ends_with(".svg")
+}
+
+/// Find `.slp` files in a folder, optionally descending into subfolders.
+/// Results are sorted for deterministic batch rendering.
+pub fn find_slp_files(directory: &Path, recursive: bool) -> Result<Vec<PathBuf>, String> {
+    let mut results = Vec::new();
+    let mut pending = vec![directory.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        let entries = fs::read_dir(&dir).map_err(|err| err.to_string())?;
+        for entry in entries {
+            let entry = entry.map_err(|err| err.to_string())?;
+            let path = entry.path();
+            let file_type = entry.file_type().map_err(|err| err.to_string())?;
+            if file_type.is_file()
+                && path
+                    .extension()
+                    .and_then(|ext| ext.to_str())
+                    .map(|ext| ext.eq_ignore_ascii_case("slp"))
+                    .unwrap_or(false)
+            {
+                results.push(path);
+            } else if recursive && file_type.is_dir() {
+                pending.push(path);
+            }
+        }
+    }
+    results.sort();
+    Ok(results)
 }

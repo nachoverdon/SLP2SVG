@@ -61,6 +61,9 @@ fn cli_help_and_argument_validation() {
     assert!(stdout.contains("Usage:"));
     assert!(!stdout.contains("--include-countdown"));
     assert!(!stdout.contains("--skip-countdown"));
+    assert!(stdout.contains("--dir <folder>"));
+    assert!(stdout.contains("--recursive"));
+    assert!(stdout.contains("--out-dir <dir>"));
     assert!(stdout.contains("default 900"));
     assert!(!stdout.contains("capped at 900"));
     for flag in [
@@ -80,6 +83,18 @@ fn cli_help_and_argument_validation() {
     let missing = run_cli(&[]);
     assert_eq!(missing.status.code(), Some(2));
     assert!(stderr_text(&missing).contains("No replay file given"));
+
+    let recursive_only = run_cli(&["--recursive"]);
+    assert_eq!(recursive_only.status.code(), Some(2));
+    assert!(stderr_text(&recursive_only).contains("--recursive requires --dir"));
+
+    let dir_and_watch = run_cli(&["--dir", "test", "--watch", "test"]);
+    assert_eq!(dir_and_watch.status.code(), Some(2));
+    assert!(stderr_text(&dir_and_watch).contains("--dir cannot be combined with --watch"));
+
+    let both_out = run_cli(&["--dir", "test", "--out", "out", "--out-dir", "out2"]);
+    assert_eq!(both_out.status.code(), Some(2));
+    assert!(stderr_text(&both_out).contains("Use either --out or --out-dir"));
 
     let unknown = run_cli(&["--bogus"]);
     assert_eq!(unknown.status.code(), Some(2));
@@ -185,6 +200,87 @@ fn renders_real_replay_end_to_end_with_exact_assets_and_live_hud() {
     assert!(svg.contains("dur=\"186.300s\""));
     assert!(svg.contains("<animate attributeName=\"opacity\" values=\"1;0.983;"));
     fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn folder_mode_renders_non_recursive_and_recursive_into_output_directory() {
+    let sample = sample_replay();
+    if !sample.exists() {
+        return;
+    }
+    let input = temp_dir("folder-in");
+    let nested = input.join("sub");
+    fs::create_dir_all(&nested).unwrap();
+    fs::copy(&sample, input.join("a.slp")).unwrap();
+    fs::copy(&sample, nested.join("b.slp")).unwrap();
+    fs::write(input.join("notes.txt"), "not a replay").unwrap();
+
+    let out_flat = temp_dir("folder-flat");
+    let result = run_cli(&[
+        "--dir",
+        &input.to_string_lossy(),
+        "--out-dir",
+        &out_flat.to_string_lossy(),
+        "--from",
+        "0",
+        "--to",
+        "10",
+        "--json",
+    ]);
+    assert_eq!(result.status.code(), Some(0), "{}", stderr_text(&result));
+    assert!(out_flat.join("a.svg").exists());
+    assert!(!out_flat.join("sub").join("b.svg").exists());
+    let summary = stdout_text(&result);
+    assert!(summary.contains("\"frameCount\": 11"));
+    assert!(summary.contains(&format!(
+        "\"output\": \"{}\"",
+        out_flat.join("a.svg").display()
+    )));
+
+    let out_recursive = temp_dir("folder-recursive");
+    let result = run_cli(&[
+        "--dir",
+        &input.to_string_lossy(),
+        "--recursive",
+        "--out-dir",
+        &out_recursive.to_string_lossy(),
+        "--from",
+        "0",
+        "--to",
+        "10",
+        "--json",
+    ]);
+    assert_eq!(result.status.code(), Some(0), "{}", stderr_text(&result));
+    assert!(out_recursive.join("a.svg").exists());
+    assert!(out_recursive.join("sub").join("b.svg").exists());
+    let summary = stdout_text(&result);
+    assert_eq!(summary.matches("\"frameCount\": 11").count(), 2);
+    assert!(summary.contains(&format!(
+        "\"output\": \"{}\"",
+        out_recursive.join("a.svg").display()
+    )));
+    assert!(summary.contains(&format!(
+        "\"output\": \"{}\"",
+        out_recursive.join("sub").join("b.svg").display()
+    )));
+
+    let out_next_to_inputs = temp_dir("folder-next");
+    let result = run_cli(&[
+        "--dir",
+        &out_next_to_inputs.to_string_lossy(),
+        "--from",
+        "0",
+        "--to",
+        "10",
+        "--json",
+    ]);
+    assert_eq!(result.status.code(), Some(1));
+    assert!(stderr_text(&result).contains("No .slp files found"));
+
+    fs::remove_dir_all(&input).ok();
+    fs::remove_dir_all(&out_flat).ok();
+    fs::remove_dir_all(&out_recursive).ok();
+    fs::remove_dir_all(&out_next_to_inputs).ok();
 }
 
 #[test]

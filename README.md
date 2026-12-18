@@ -50,6 +50,9 @@ cargo run --release -- /path/to/my-match.slp
 
 # Render several replays into a directory
 ./target/release/slp2svg game1.slp game2.slp -o out/
+
+# Render every .slp in a folder (add --recursive for subfolders)
+./target/release/slp2svg --dir /path/to/Slippi/Replays --recursive --out-dir out/
 ```
 
 Example with this repo's sample replay:
@@ -65,7 +68,10 @@ cargo run --release -- test/fod_drmario_fox.slp -o out/fod_drmario_fox.svg
 
 | Option | Description |
 | --- | --- |
-| `-o, --out <path>` | Output `.svg` file, or a directory for multiple inputs / watch mode. Defaults to `<replay>.svg` next to each input. |
+| `--dir <folder>` | Render every `.slp` file in a folder (aliases: `--input-dir`, `--folder`). |
+| `-r, --recursive` | Include subfolders when using `--dir`. |
+| `-o, --out <path>` | Output `.svg` file, or a directory for multiple inputs / folder / watch mode. Defaults to `<replay>.svg` next to each input. |
+| `--out-dir <dir>` | Output directory (alias: `--output-dir`); useful for `--dir` batch rendering. Cannot be combined with `--out`. |
 | `--width <px>` | SVG width attribute (default `900`). |
 | `--height <px>` | SVG height attribute (default proportional to the 730×600 viewBox). |
 | `--from <frame>` / `--to <frame>` | Render only a frame window (clamped to the available frames). |
