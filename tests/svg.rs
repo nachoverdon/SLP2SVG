@@ -570,6 +570,39 @@ fn repeated_pose_paths_are_shared_with_defs_and_use() {
 }
 
 #[test]
+fn camera_is_zoomed_and_offscreen_players_use_magnifier() {
+    let offscreen_frames = single_frames(3, 14, 0.0, |_| 500.0, |_| 0.0, |_| 1, |_| None);
+    let model = make_single_player_model(offscreen_frames, 31, 2, "Solo", 4);
+    let svg = render_match_svg(&model, &RenderOptions::default());
+    // Battlefield base scale 690/448 = 1.54017857, zoomed 1.25x.
+    assert!(svg.contains("matrix(1.925223 0 0 -1.925223"));
+    assert!(svg.contains("<g class=\"magnifiers\">"));
+    assert!(svg.contains("<g class=\"magnifier\" data-player=\"0\" opacity=\"1\">"));
+    assert!(svg.contains("<clipPath id=\"mc0\"><circle cx=\"0\" cy=\"0\" r=\"27\"/></clipPath>"));
+    assert!(svg.contains("<use href=\"#pb0\"/>"));
+    assert!(svg.contains("class=\"magnifier-bg\""));
+    assert!(svg.contains("points=\"33,-5 45,0 33,5\" fill=\"#B91C1C\""));
+    assert_valid_smil(&svg);
+
+    let visible_model = make_model(10, "Fox <&> \"Main\"", 31);
+    let visible_svg = render_match_svg(&visible_model, &RenderOptions::default());
+    assert!(!visible_svg.contains("class=\"magnifier\""));
+
+    let dead_frames = single_frames(
+        3,
+        4, // DeadUpStar
+        0.0,
+        |_| 500.0,
+        |_| 0.0,
+        |_| 1,
+        |_| None,
+    );
+    let dead_model = make_single_player_model(dead_frames, 31, 2, "Solo", 4);
+    let dead_svg = render_match_svg(&dead_model, &RenderOptions::default());
+    assert!(!dead_svg.contains("class=\"magnifier\""));
+}
+
+#[test]
 fn key_times_strictly_monotonic_for_all_animations() {
     let model = make_model(121, "Fox <&> \"Main\"", 31);
     let svg = render_match_svg(&model, &RenderOptions::default());

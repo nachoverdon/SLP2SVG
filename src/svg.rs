@@ -11,7 +11,7 @@ use crate::stages::{
     FOD_INITIAL_RIGHT_HEIGHT,
 };
 use crate::util::{escape_xml, fixed, fmt, fmt_time, format_clock, percent_value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 const VIEW_W: f64 = 730.0;
@@ -19,6 +19,16 @@ const VIEW_H: f64 = 600.0;
 const DEFAULT_WIDTH: i32 = 900;
 const STAGE_PADDING: f64 = 20.0;
 const LOOP_HOLD_SECONDS: f64 = 3.0;
+const CAMERA_ZOOM: f64 = 1.25;
+
+const MAG_RADIUS: f64 = 30.0;
+const MAG_CLIP_RADIUS: f64 = 27.0;
+const MAG_ZOOM: f64 = 2.7;
+const MAG_VERTICAL_OFFSET: f64 = 22.7;
+const MAG_EDGE_X: f64 = 50.0;
+const MAG_EDGE_TOP: f64 = 50.0;
+const MAG_EDGE_BOTTOM: f64 = VIEW_H - 80.0;
+const MAG_POSITION_STEP: i32 = 4;
 
 const FALLBACK_PATH: &str =
     "M490 610 L482 565 L465 520 C460 480 475 430 500 415 C525 430 540 480 535 520 L518 565 L510 610 Z";
@@ -237,22 +247,46 @@ fn linear_animation(
     }
 }
 
-fn compute_world_transform(stage: &crate::stages::Stage) -> String {
-    let [[left, bottom], [right, top]] = stage.blastzones;
-    let span_x = (right - left).max(1.0);
-    let span_y = (top - bottom).max(1.0);
-    let scale =
-        ((VIEW_W - STAGE_PADDING * 2.0) / span_x).min((VIEW_H - STAGE_PADDING * 2.0) / span_y);
-    let center_x = (left + right) / 2.0;
-    let center_y = (bottom + top) / 2.0;
-    let tx = VIEW_W / 2.0 - scale * center_x;
-    let ty = VIEW_H / 2.0 + scale * center_y;
-    format!(
-        "matrix({} 0 0 {} {} {})",
-        fmt(scale, 6),
-        fmt(-scale, 6),
-        fmt(tx, 2),
-        fmt(ty, 2)
+struct WorldCamera {
+    scale: f64,
+    tx: f64,
+    ty: f64,
+}
+
+impl WorldCamera {
+    fn from_stage(stage: &crate::stages::Stage) -> Self {
+        let [[left, bottom], [right, top]] = stage.blastzones;
+        let span_x = (right - left).max(1.0);
+        let span_y = (top - bottom).max(1.0);
+        let base_scale =
+            ((VIEW_W - STAGE_PADDING * 2.0) / span_x).min((VIEW_H - STAGE_PADDING * 2.0) / span_y);
+        let scale = base_scale * CAMERA_ZOOM;
+        let center_x = (left + right) / 2.0;
+        let center_y = (bottom + top) / 2.0;
+        let tx = VIEW_W / 2.0 - scale * center_x;
+        let ty = VIEW_H / 2.0 + scale * center_y;
+        Self { scale, tx, ty }
+    }
+
+    fn transform_attr(&self) -> String {
+        format!(
+            "matrix({} 0 0 {} {} {})",
+            fmt(self.scale, 6),
+            fmt(-self.scale, 6),
+            fmt(self.tx, 2),
+            fmt(self.ty, 2)
+        )
+    }
+
+    fn screen_point(&self, x: f64, y: f64) -> (f64, f64) {
+        (self.scale * x + self.tx, -self.scale * y + self.ty)
+    }
+}
+
+fn mag_safe_position(sx: f64, sy: f64) -> (f64, f64) {
+    (
+        clamp(sx, MAG_EDGE_X, VIEW_W - MAG_EDGE_X),
+        clamp(sy, MAG_EDGE_TOP, MAG_EDGE_BOTTOM),
     )
 }
 
@@ -1505,6 +1539,11 @@ fn render_actor(
         _ => String::new(),
     };
     let scale = fmt(pack.scale, 3);
+    let body_id = if actor.is_follower {
+        format!("pb{}-f", actor.player_index)
+    } else {
+        format!("pb{}", actor.player_index)
+    };
     let poses = build_pose_elements(
         entries,
         match_model.first_frame,
@@ -1515,7 +1554,7 @@ fn render_actor(
     let shield = render_shield(actor.color, entries, match_model, duration);
     let shine = render_shine(entries, match_model, duration);
     format!(
-        "<g class=\"player{}\" data-player=\"{}\"{}>{}\n    <g transform=\"translate({} {})\">\n      {}{}\n      <g transform=\"translate(0 8)\">\n        <g transform=\"rotate({})\">\n          {}\n          <g transform=\"translate(0 -8)\">\n            <g transform=\"scale({} {})\">\n              <g transform=\"scale({} 1)\">\n                {}\n                <g transform=\"scale(.1 -.1) translate(-500 -500)\">\n                  <g class=\"poses\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\">{}\n                    {}\n                  </g>\n                </g>\n              </g>\n            </g>\n          </g>\n        </g>\n      </g>\n    </g>\n    {}\n    {}\n  </g>",
+        "<g class=\"player{}\" data-player=\"{}\"{}>{}\n    <g transform=\"translate({} {})\">\n      {}{}\n      <g id=\"{}\" transform=\"translate(0 8)\">\n        <g transform=\"rotate({})\">\n          {}\n          <g transform=\"translate(0 -8)\">\n            <g transform=\"scale({} {})\">\n              <g transform=\"scale({} 1)\">\n                {}\n                <g transform=\"scale(.1 -.1) translate(-500 -500)\">\n                  <g class=\"poses\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\">{}\n                    {}\n                  </g>\n                </g>\n              </g>\n            </g>\n          </g>\n        </g>\n      </g>\n    </g>\n    {}\n    {}\n  </g>",
         if actor.is_follower { " follower" } else { "" },
         actor.player_index,
         opacity_attr,
@@ -1524,6 +1563,7 @@ fn render_actor(
         fmt(aligned[0].y, 2),
         position_animate,
         fallback_position,
+        body_id,
         fmt(first.rotation, 2),
         rotation_animate,
         scale,
@@ -1786,6 +1826,198 @@ fn render_hud(match_model: &MatchModel, duration: &str) -> String {
     format!("<g class=\"hud\">{}</g>", parts.join("\n"))
 }
 
+struct BubbleFrame {
+    frame: i32,
+    visible: bool,
+    bx: f64,
+    by: f64,
+    angle: f64,
+}
+
+struct MagnifierData {
+    player_index: i32,
+    color: &'static str,
+    opacity_initial: String,
+    opacity_animate: String,
+    translate_initial: String,
+    translate_animate: String,
+    rotate_initial: String,
+    rotate_animate: String,
+}
+
+fn prepare_magnifier(
+    actor: &ResolvedActor,
+    match_model: &MatchModel,
+    camera: &WorldCamera,
+    duration: &str,
+) -> Option<MagnifierData> {
+    if actor.is_follower || actor.aligned.is_empty() {
+        return None;
+    }
+    let mut frames: Vec<BubbleFrame> = Vec::with_capacity(actor.aligned.len());
+    for sample in &actor.aligned {
+        let (sx, sy) = camera.screen_point(sample.x, sample.y);
+        let dead = (0..=10).contains(&sample.state_id);
+        let offscreen = sx < 0.0 || sx > VIEW_W || sy < 0.0 || sy > VIEW_H;
+        let visible = offscreen && !dead && sample.opacity > 0.01;
+        let (bx, by) = mag_safe_position(sx, sy);
+        let dx = sx - bx;
+        let dy = sy - by;
+        let angle = if dx.abs() < 1e-9 && dy.abs() < 1e-9 {
+            0.0
+        } else {
+            dy.atan2(dx).to_degrees()
+        };
+        frames.push(BubbleFrame {
+            frame: sample.frame,
+            visible,
+            bx,
+            by,
+            angle,
+        });
+    }
+    if !frames.iter().any(|frame| frame.visible) {
+        return None;
+    }
+
+    let opacity_entries: Vec<(i32, String)> = frames
+        .iter()
+        .map(|frame| {
+            (
+                frame.frame,
+                if frame.visible { "1" } else { "0" }.to_string(),
+            )
+        })
+        .collect();
+    let opacity = build_discrete_changes(
+        &opacity_entries,
+        match_model.first_frame,
+        match_model.last_frame,
+    );
+    let (opacity_initial, opacity_animate) = match opacity {
+        Some(animation) => {
+            let animate = if animation.changed {
+                format!(
+                    "<animate attributeName=\"opacity\" values=\"{}\" keyTimes=\"{}\" calcMode=\"discrete\" dur=\"{}\" repeatCount=\"indefinite\"/>",
+                    animation.values, animation.times, duration
+                )
+            } else {
+                String::new()
+            };
+            (animation.initial, animate)
+        }
+        None => ("0".to_string(), String::new()),
+    };
+
+    let mut key_frames: BTreeSet<i32> = BTreeSet::new();
+    let first_frame = frames[0].frame;
+    let last_frame = frames[frames.len() - 1].frame;
+    key_frames.insert(first_frame);
+    key_frames.insert(last_frame);
+    for index in 0..frames.len() {
+        let frame = &frames[index];
+        let transition = index > 0 && frames[index - 1].visible != frame.visible;
+        if transition || (frame.visible && (frame.frame - first_frame) % MAG_POSITION_STEP == 0) {
+            key_frames.insert(frame.frame);
+        }
+        if index > 0 && frames[index - 1].visible && !frame.visible {
+            key_frames.insert(frames[index - 1].frame);
+        }
+    }
+    let by_frame: HashMap<i32, usize> = frames
+        .iter()
+        .enumerate()
+        .map(|(index, frame)| (frame.frame, index))
+        .collect();
+    let mut translate_entries: Vec<(i32, String)> = Vec::new();
+    let mut rotate_entries: Vec<(i32, String)> = Vec::new();
+    let mut previous_angle: Option<f64> = None;
+    for frame_number in key_frames {
+        let Some(index) = by_frame.get(&frame_number).copied() else {
+            continue;
+        };
+        let frame = &frames[index];
+        translate_entries.push((
+            frame_number,
+            format!("{} {}", fmt(frame.bx, 1), fmt(frame.by, 1)),
+        ));
+        let mut angle = frame.angle;
+        if let Some(previous) = previous_angle {
+            while angle - previous > 180.0 {
+                angle -= 360.0;
+            }
+            while angle - previous < -180.0 {
+                angle += 360.0;
+            }
+        }
+        previous_angle = Some(angle);
+        rotate_entries.push((frame_number, fmt(angle, 1)));
+    }
+    let translate = linear_animation(
+        &translate_entries,
+        match_model.first_frame,
+        match_model.last_frame,
+    );
+    let rotate = linear_animation(
+        &rotate_entries,
+        match_model.first_frame,
+        match_model.last_frame,
+    );
+    let constant = |animation: &LinearAnimation| {
+        animation
+            .values
+            .split(';')
+            .all(|value| value == animation.initial)
+    };
+    let translate_animate = if constant(&translate) {
+        String::new()
+    } else {
+        format!(
+            "<animateTransform attributeName=\"transform\" type=\"translate\" values=\"{}\" keyTimes=\"{}\" calcMode=\"linear\" dur=\"{}\" repeatCount=\"indefinite\"/>",
+            translate.values, translate.times, duration
+        )
+    };
+    let rotate_animate = if constant(&rotate) {
+        String::new()
+    } else {
+        format!(
+            "<animateTransform attributeName=\"transform\" type=\"rotate\" values=\"{}\" keyTimes=\"{}\" calcMode=\"linear\" dur=\"{}\" repeatCount=\"indefinite\"/>",
+            rotate.values, rotate.times, duration
+        )
+    };
+    Some(MagnifierData {
+        player_index: actor.player_index,
+        color: actor.color,
+        opacity_initial,
+        opacity_animate,
+        translate_initial: translate.initial,
+        translate_animate,
+        rotate_initial: rotate.initial,
+        rotate_animate,
+    })
+}
+
+fn render_magnifier(data: &MagnifierData) -> String {
+    format!(
+        "<g class=\"magnifier\" data-player=\"{}\" opacity=\"{}\">\n      {}\n      <g transform=\"translate({})\">\n        {}\n        <circle class=\"magnifier-bg\" cx=\"0\" cy=\"0\" r=\"{}\" stroke=\"{}\" stroke-width=\"4\"/>\n        <g clip-path=\"url(#mc{})\">\n          <g transform=\"translate(0 {}) scale({} -{})\">\n            <use href=\"#pb{}\"/>\n          </g>\n        </g>\n        <polygon points=\"33,-5 45,0 33,5\" fill=\"{}\" transform=\"rotate({})\">\n          {}\n        </polygon>\n      </g>\n    </g>",
+        data.player_index,
+        data.opacity_initial,
+        data.opacity_animate,
+        data.translate_initial,
+        data.translate_animate,
+        fmt(MAG_RADIUS, 2),
+        data.color,
+        data.player_index,
+        fmt(MAG_VERTICAL_OFFSET, 2),
+        fmt(MAG_ZOOM, 2),
+        fmt(MAG_ZOOM, 2),
+        data.player_index,
+        data.color,
+        data.rotate_initial,
+        data.rotate_animate
+    )
+}
+
 fn style_block() -> &'static str {
     r#"<style>
     svg { background: transparent; font-family: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; }
@@ -1797,6 +2029,7 @@ fn style_block() -> &'static str {
     .timeline-knob { fill: #2563eb; }
     .timeline-label { fill: #334155; font-size: 10px; font-weight: 600; }
     .replay-date { fill: #475569; font-size: 9px; }
+    .magnifier-bg { fill: #e2e8f0; fill-opacity: .92; }
     .hud-name { stroke: #ffffff; stroke-width: 3px; paint-order: stroke; }
     .hud-percent { stroke: #ffffff; stroke-width: 4px; paint-order: stroke; }
     .stock { stroke: #000000; }
@@ -1809,6 +2042,7 @@ fn style_block() -> &'static str {
       .timeline-knob { fill: #60a5fa; }
       .timeline-label { fill: #cbd5e1; }
       .replay-date { fill: #94a3b8; }
+      .magnifier-bg { fill: #1e293b; fill-opacity: .92; }
       .hud-name { stroke: #0f172a; }
       .hud-percent { stroke: #0f172a; }
       .stock { stroke: #ffffff; }
@@ -1837,7 +2071,8 @@ pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> St
         .map(|player| player.name.as_str())
         .collect::<Vec<_>>()
         .join(" vs ");
-    let world_transform = compute_world_transform(match_model.stage);
+    let camera = WorldCamera::from_stage(match_model.stage);
+    let world_transform = camera.transform_attr();
 
     let mut resolved_actors: Vec<ResolvedActor> = Vec::new();
     for player in &match_model.players {
@@ -1937,7 +2172,19 @@ pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> St
         }
     }
 
+    let magnifier_data: Vec<MagnifierData> = resolved_actors
+        .iter()
+        .filter_map(|actor| prepare_magnifier(actor, match_model, &camera, &duration))
+        .collect();
+
     let mut defs_parts: Vec<String> = Vec::new();
+    for data in &magnifier_data {
+        defs_parts.push(format!(
+            "<clipPath id=\"mc{}\"><circle cx=\"0\" cy=\"0\" r=\"{}\"/></clipPath>",
+            data.player_index,
+            fmt(MAG_CLIP_RADIUS, 2)
+        ));
+    }
     for (id, path) in shared_path_list.iter().enumerate() {
         defs_parts.push(format!("<path id=\"p{id}\" d=\"{}\"/>", escape_xml(path)));
     }
@@ -1954,9 +2201,18 @@ pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> St
         .iter()
         .map(|actor| render_actor(actor, match_model, &duration, &shared_path_lookup))
         .collect();
+    let magnifier_markup: Vec<String> = magnifier_data.iter().map(render_magnifier).collect();
+    let magnifier_block = if magnifier_markup.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "  <g class=\"magnifiers\">\n    {}\n  </g>\n",
+            magnifier_markup.join("\n    ")
+        )
+    };
 
     let document = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 730 600\" role=\"img\" aria-labelledby=\"title desc\" preserveAspectRatio=\"xMidYMid meet\" style=\"height: auto;\">\n  <title id=\"title\">{} on {}</title>\n  <desc id=\"desc\">Animated SVG of {} ({}) on {}; {} second replay with a 3 second hold before looping.</desc>\n  {}\n{}  <g class=\"world\" transform=\"{}\">\n    {}\n    {}\n    {}\n  </g>\n  {}\n</svg>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 730 600\" role=\"img\" aria-labelledby=\"title desc\" preserveAspectRatio=\"xMidYMid meet\" style=\"height: auto;\">\n  <title id=\"title\">{} on {}</title>\n  <desc id=\"desc\">Animated SVG of {} ({}) on {}; {} second replay with a 3 second hold before looping.</desc>\n  {}\n{}  <g class=\"world\" transform=\"{}\">\n    {}\n    {}\n    {}\n  </g>\n{}  {}\n</svg>",
         escape_xml(&matchup),
         escape_xml(match_model.stage.name),
         escape_xml(&names),
@@ -1974,6 +2230,7 @@ pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> St
             &item_shapes,
             &shared_shape_ids
         ),
+        magnifier_block,
         render_hud(match_model, &duration)
     );
     let retimed = retime_animations(document, match_model.duration_seconds, total_seconds);
