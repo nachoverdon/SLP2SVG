@@ -147,6 +147,7 @@ The suite covers model normalization (frame window, countdown, stock losses, act
 ## Known issues
 
 - Sleep animation not implemented
+- Missing Mr. Game & Watch props — rendered as item bubbles as if they were projectiles
 
 ## Third-party notices
 
