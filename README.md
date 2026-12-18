@@ -62,7 +62,7 @@ Example with this repo's sample replay:
 cargo run --release -- ../test.slp -o out/test-match.svg
 # Rendered test.slp -> out/test-match.svg
 #   Fountain of Dreams · 10,999 frames (3:03) · Promanuel2009 (Dr. Mario) vs bazoo (Fox)
-#   7.78 MB SVG in 0.28s
+#   5.53 MB SVG in 0.58s
 ```
 
 Generate a synthetic 10-second demo match (no replay needed) and open `assets/demo.svg`:
@@ -105,6 +105,7 @@ The watcher polls the folder (no extra dependency), waits for each replay's size
 - **Poses:** each unique SlippiLab path is emitted once per fighter with a discrete `opacity` timeline, avoiding duplicated multi-megabyte `d` animations while keeping exact per-frame poses.
 - **Camera:** fixed stage-centered world transform in Melee world units (`y` up), framed by each stage's blastzones inside the 730×600 viewBox.
 - **Shields and shine:** shield radius uses SlippiLab's `shieldSize` formula and trigger strength; Fox/Falco down-B renders the blue hexagon ring. Their positions use discrete per-frame keyframes so they are already correctly placed on the exact frame they become visible.
+- **Compact SVG output:** SlippiLab pose paths are re-encoded with rounded absolute geometry and compact relative commands; world coordinates use 2 decimals and keyTimes use 5 decimals. Repeated pose paths (mirror matches, Ice Climbers Popo/Nana) and repeated projectile/item shapes are emitted once in `<defs>` and referenced with `<use>`.
 - **Death / respawn opacity:** the player group fades out over 60 frames during Dead* action states (`DeadDown` through `DeadUpFallHitCameraIce`), stays at opacity 0 while dead, and returns to opacity 1 on `Rebirth`/`RebirthWait`. The fade is tracked from the full replay, so clipped frame windows starting mid-death keep the correct opacity.
 - **L-cancel / intangible state:** the outer stroke is red when an action's l-cancel was missed, blue when the hurtbox is invulnerable/intangible, otherwise black.
 

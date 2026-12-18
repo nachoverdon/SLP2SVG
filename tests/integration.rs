@@ -155,7 +155,10 @@ fn renders_real_replay_end_to_end_with_exact_assets_and_live_hud() {
         );
     }
     assert!(!svg.contains("<script"));
-    assert!(!svg.contains(" href="));
+    for part in svg.split("href=\"").skip(1) {
+        assert!(part.starts_with('#'), "unexpected external href: {part}");
+    }
+    assert!(svg.contains("<use href=\"#"));
     assert!(!svg.contains("NaN"));
     assert!(!svg.contains("undefined"));
     assert!(!svg.contains("blastzone"));
@@ -250,8 +253,8 @@ fn single_frame_stadium_matches_slippilab_paths_and_frozen_stage() {
     assert!(svg.contains("dur=\"3.017s\""));
     assert!(!svg.contains("NaN"));
     assert!(!svg.contains("undefined"));
-    assert!(svg.contains("m476.5 397.3"));
-    assert!(svg.contains("m563.65 344.65"));
+    assert!(svg.contains("M477 397l-3-6"));
+    assert!(svg.contains("M564 345h2l1"));
     assert!(svg.contains("class=\"stage-shape\" points=\"87.75,0 87.75,-4"));
     assert!(svg.contains(">0%</text>") || svg.contains(">0%<animate"));
     assert!(svg.contains(">8%</text>") || svg.contains(">8%<animate"));

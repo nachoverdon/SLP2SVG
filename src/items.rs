@@ -33,19 +33,19 @@ fn laser_shape(type_id: i32) -> String {
     let points: Vec<f64> = offsets.iter().map(|offset| offset * HITBOX).collect();
     let first = points[0];
     let last = points[points.len() - 1];
-    let radius = fmt(300.0 * HITBOX, 3);
+    let radius = fmt(300.0 * HITBOX, 2);
     let mut circles = String::new();
     for offset in &points {
         circles.push_str(&format!(
             "<circle cx=\"{}\" cy=\"0\" r=\"{}\" fill=\"#ef4444\"/>",
-            fmt(*offset, 3),
+            fmt(*offset, 2),
             radius
         ));
     }
     format!(
         "<g class=\"item-laser\"><line x1=\"{}\" y1=\"0\" x2=\"{}\" y2=\"0\" stroke=\"#ef4444\" stroke-width=\".8\" stroke-linecap=\"round\"/>{}</g>",
-        fmt(first, 3),
-        fmt(last, 3),
+        fmt(first, 2),
+        fmt(last, 2),
         circles
     )
 }
@@ -59,7 +59,7 @@ fn fireball_shape(type_id: i32) -> String {
     let radius = (if luigi { 500.0 } else { 600.0 }) * HITBOX;
     format!(
         "<circle class=\"item-fireball\" cx=\"0\" cy=\"0\" r=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\".25\"/>",
-        fmt(radius, 3),
+        fmt(radius, 2),
         if luigi { "#22c55e" } else { "#f97316" },
         if luigi { "#15803d" } else { "#c2410c" }
     )
@@ -82,14 +82,14 @@ pub fn item_shape(type_id: i32, state: Option<i32>, missile_type: Option<i32>) -
         0x3a | 0x3b => "<circle class=\"item-bomb\" cx=\"0\" cy=\"0\" r=\"2\" fill=\"#334155\" stroke=\"#0f172a\" stroke-width=\".3\"/>".to_string(),
         0x4f | 0x50 => format!(
             "<circle class=\"item-needle\" cx=\"0\" cy=\"0\" r=\"{}\" fill=\"#e2e8f0\" stroke=\"#64748b\" stroke-width=\".2\"/>",
-            fmt(500.0 * HITBOX, 3)
+            fmt(500.0 * HITBOX, 2)
         ),
         0x56 => {
             let exploding = state == Some(2);
             let radius = (if exploding { 2500.0 } else { 1000.0 }) * HITBOX;
             format!(
                 "<circle class=\"item-egg\" cx=\"0\" cy=\"0\" r=\"{}\" fill=\"{}\" stroke=\"#d97706\" stroke-width=\".25\" opacity=\"{}\"/>",
-                fmt(radius, 3),
+                fmt(radius, 2),
                 if exploding { "#f59e0b" } else { "#fef3c7" },
                 if exploding { ".8" } else { "1" }
             )
@@ -99,25 +99,25 @@ pub fn item_shape(type_id: i32, state: Option<i32>, missile_type: Option<i32>) -
             let radius = (if exploding { 1536.0 } else { 500.0 }) * HITBOX;
             format!(
                 "<circle class=\"item-bomb\" cx=\"0\" cy=\"0\" r=\"{}\" fill=\"{}\" stroke=\"#475569\" stroke-width=\".25\" opacity=\"{}\"/>",
-                fmt(radius, 3),
+                fmt(radius, 2),
                 if exploding { "#f97316" } else { "#94a3b8" },
                 if exploding { ".8" } else { "1" }
             )
         }
         0x5e => format!(
             "<circle class=\"item-chargeshot\" cx=\"0\" cy=\"0\" r=\"{}\" fill=\"#cbd5e1\" stroke=\"#64748b\" stroke-width=\".3\"/>",
-            fmt(700.0 * HITBOX, 3)
+            fmt(700.0 * HITBOX, 2)
         ),
         0x5f => {
             let radius = (if missile_type == Some(0) { 500.0 } else { 600.0 }) * HITBOX;
             format!(
                 "<circle class=\"item-missile\" cx=\"0\" cy=\"0\" r=\"{}\" fill=\"#94a3b8\" stroke=\"#475569\" stroke-width=\".3\"/>",
-                fmt(radius, 3)
+                fmt(radius, 2)
             )
         }
         0x63 => format!(
             "<g class=\"item-turnip\">\n        <circle cx=\"0\" cy=\"0\" r=\"{}\" fill=\"#f5f5f4\" stroke=\"#a3a3a3\" stroke-width=\".25\"/>\n        <path d=\"M0 -2.2 L-.7 -3.1 H.7 Z\" fill=\"#22c55e\"/>\n      </g>",
-            fmt(600.0 * HITBOX, 3)
+            fmt(600.0 * HITBOX, 2)
         ),
         _ => "<circle class=\"item-marker\" cx=\"0\" cy=\"0\" r=\"2\" fill=\"#94a3b8\" stroke=\"#f8fafc\" stroke-width=\".3\"/>".to_string(),
     };

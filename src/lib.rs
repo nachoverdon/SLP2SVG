@@ -2,6 +2,7 @@ pub mod action_states;
 pub mod characters;
 pub mod items;
 pub mod model;
+pub mod path_opt;
 pub mod replay;
 pub mod slippilab_assets;
 pub mod slp;

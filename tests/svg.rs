@@ -505,6 +505,71 @@ fn death_fades_player_opacity_and_rebirth_brings_it_back() {
 }
 
 #[test]
+fn repeated_pose_paths_are_shared_with_defs_and_use() {
+    let mut frames = BTreeMap::new();
+    for frame_number in 0..3 {
+        let mut players = BTreeMap::new();
+        for index in 0..2 {
+            let post = single_post(frame_number, 14, frame_number as f64, 0.0, 1);
+            let mut post = post;
+            post.player_index = Some(index);
+            players.insert(
+                index,
+                PlayerFrame {
+                    pre: None,
+                    post: Some(post),
+                },
+            );
+        }
+        frames.insert(
+            frame_number,
+            Frame {
+                frame: Some(frame_number),
+                players,
+                ..Default::default()
+            },
+        );
+    }
+    let settings = Settings {
+        stage_id: Some(31),
+        is_teams: false,
+        players: (0..2)
+            .map(|index| PlayerSetting {
+                player_index: Some(index),
+                character_id: Some(2),
+                display_name: Some(format!("Fox {}", index + 1)),
+                ..Default::default()
+            })
+            .collect(),
+    };
+    let model = build_match_model(
+        Some(&settings),
+        None,
+        &frames,
+        None,
+        &ModelOptions::default(),
+    )
+    .unwrap();
+    let svg = render_match_svg(&model, &RenderOptions::default());
+    assert!(svg.contains("<defs>"));
+    assert!(svg.contains("<path id=\"p0\" d=\""));
+    let pose_sections: Vec<&str> = svg
+        .split("<g class=\"poses\"")
+        .skip(1)
+        .map(|chunk| &chunk[..chunk.find("</g>").unwrap_or(chunk.len())])
+        .collect();
+    assert_eq!(pose_sections.len(), 2);
+    for section in &pose_sections {
+        assert!(section.contains("<use href=\"#p0\""));
+        assert!(
+            !section.contains("<path d=\""),
+            "shared pose path should be referenced via use"
+        );
+    }
+    assert_valid_smil(&svg);
+}
+
+#[test]
 fn key_times_strictly_monotonic_for_all_animations() {
     let model = make_model(121, "Fox <&> \"Main\"", 31);
     let svg = render_match_svg(&model, &RenderOptions::default());
@@ -712,8 +777,8 @@ fn fountain_of_dreams_platforms_move_with_stage_events() {
         })
         .collect();
     assert_eq!(moving.len(), 2);
-    assert!(moving[0].contains("values=\"-49.5,16.125 -21,16.125;-49.5,22.575 -21,22.575"));
-    assert!(moving[1].contains("values=\"21,22.125 49.5,22.125;21,24.994 49.5,24.994"));
+    assert!(moving[0].contains("values=\"-49.5,16.13 -21,16.13;-49.5,22.58 -21,22.58"));
+    assert!(moving[1].contains("values=\"21,22.13 49.5,22.13;21,24.99 49.5,24.99"));
     assert_valid_smil(&svg);
 }
 
@@ -773,7 +838,7 @@ fn renders_projectile_item_shapes_with_spawn_accurate_visibility() {
     let model = make_single_player_model(frames, 31, 2, "Solo", 4);
     let svg = render_match_svg(&model, &RenderOptions::default());
     assert!(svg.contains("<g class=\"item\" data-type=\"54\" opacity=\"0\">"));
-    assert!(svg.contains("<g class=\"item-laser\"><line x1=\"-0.781\" y1=\"0\" x2=\"-6.508\""));
+    assert!(svg.contains("<g class=\"item-laser\"><line x1=\"-0.78\" y1=\"0\" x2=\"-6.51\""));
     assert!(svg.contains("<g class=\"item-pill\">"));
     assert!(svg.contains("values=\"0;1;0;0;0\"") || svg.contains("values=\"0;1;0;0\""));
     assert_valid_smil(&svg);
@@ -813,16 +878,16 @@ fn shield_and_shine_follow_slippilab_formulas() {
     };
     let guard_model = make_single_player_model(guard_frames, 31, 2, "Solo", 4);
     let guard_svg = render_match_svg(&guard_model, &RenderOptions::default());
-    assert!(guard_svg.contains("<circle class=\"shield\" cx=\"2.724\" cy=\"9.003\" r=\"7.097\" fill=\"#B91C1C\" opacity=\"0.6\">"));
+    assert!(guard_svg.contains("<circle class=\"shield\" cx=\"2.72\" cy=\"9.00\" r=\"7.1\" fill=\"#B91C1C\" opacity=\"0.6\">"));
     assert_valid_smil(&guard_svg);
 
     let shine_frames = single_frames(3, 360, 0.0, |_| 20.0, |_| 10.0, |_| 1, |_| None);
     let shine_model = make_single_player_model(shine_frames, 31, 2, "Solo", 4);
     let shine_svg = render_match_svg(&shine_model, &RenderOptions::default());
     assert!(
-        shine_svg.contains("<g class=\"shine\" transform=\"translate(20 16.752)\" opacity=\"1\">")
+        shine_svg.contains("<g class=\"shine\" transform=\"translate(20 16.75)\" opacity=\"1\">")
     );
-    assert!(shine_svg.contains("<path d=\"M0 6 L5.196 3 L5.196 -3 L0 -6 L-5.196 -3 L-5.196 3 Z M0 3.6 L3.118 1.8 L3.118 -1.8 L0 -3.6 L-3.118 -1.8 L-3.118 1.8 Z\" fill=\"#8abce9\" fill-rule=\"evenodd\"/>"));
+    assert!(shine_svg.contains("<path d=\"M0 6 L5.2 3 L5.2 -3 L0 -6 L-5.2 -3 L-5.2 3 Z M0 3.6 L3.12 1.8 L3.12 -1.8 L0 -3.6 L-3.12 -1.8 L-3.12 1.8 Z\" fill=\"#8abce9\" fill-rule=\"evenodd\"/>"));
     assert_valid_smil(&shine_svg);
 }
 

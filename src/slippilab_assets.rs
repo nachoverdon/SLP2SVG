@@ -157,13 +157,19 @@ pub fn parse_lab_pack(buffer: &[u8], file_path: &str) -> Result<LabPack, String>
     let path_count = read_u32(buffer, offset, file_path)?;
     offset += 4;
     let mut paths: Vec<Arc<str>> = Vec::with_capacity(path_count as usize);
+    let mut interned_paths: HashMap<String, Arc<str>> = HashMap::new();
     for _ in 0..path_count {
         ensure_remaining(buffer, offset, 2, file_path)?;
         let byte_length = read_u16(buffer, offset, file_path)?;
         offset += 2;
         ensure_remaining(buffer, offset, byte_length as usize, file_path)?;
         let path = String::from_utf8_lossy(&buffer[offset..offset + byte_length as usize]);
-        paths.push(Arc::from(path.as_ref()));
+        let minified = crate::path_opt::minify_path_data(&path);
+        let arc = interned_paths
+            .entry(minified)
+            .or_insert_with_key(|key| Arc::from(key.as_str()))
+            .clone();
+        paths.push(arc);
         offset += byte_length as usize;
     }
 

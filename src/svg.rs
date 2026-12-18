@@ -11,7 +11,7 @@ use crate::stages::{
     FOD_INITIAL_RIGHT_HEIGHT,
 };
 use crate::util::{escape_xml, fixed, fmt, fmt_time, format_clock, percent_value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 const VIEW_W: f64 = 730.0;
@@ -253,17 +253,17 @@ fn compute_world_transform(stage: &crate::stages::Stage) -> String {
     let ty = VIEW_H / 2.0 + scale * center_y;
     format!(
         "matrix({} 0 0 {} {} {})",
-        fmt(scale, 8),
-        fmt(-scale, 8),
-        fmt(tx, 4),
-        fmt(ty, 4)
+        fmt(scale, 6),
+        fmt(-scale, 6),
+        fmt(tx, 2),
+        fmt(ty, 2)
     )
 }
 
 fn points_attr(points: &[[f64; 2]]) -> String {
     points
         .iter()
-        .map(|[x, y]| format!("{},{}", fmt(*x, 3), fmt(*y, 3)))
+        .map(|[x, y]| format!("{},{}", fmt(*x, 2), fmt(*y, 2)))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -295,10 +295,10 @@ fn render_moving_fod_platform(
                 change.frame,
                 format!(
                     "{},{} {},{}",
-                    fmt(x1, 3),
-                    fmt(height, 3),
-                    fmt(x2, 3),
-                    fmt(height, 3)
+                    fmt(x1, 2),
+                    fmt(height, 2),
+                    fmt(x2, 2),
+                    fmt(height, 2)
                 ),
             )
         })
@@ -358,7 +358,7 @@ fn render_stage(match_model: &MatchModel, duration: &str) -> String {
     let main_points = stage
         .main
         .iter()
-        .map(|[x, y]| format!("{},{}", fmt(*x, 3), fmt(*y, 3)))
+        .map(|[x, y]| format!("{},{}", fmt(*x, 2), fmt(*y, 2)))
         .collect::<Vec<_>>()
         .join(" ");
     parts.push(format!(
@@ -368,10 +368,10 @@ fn render_stage(match_model: &MatchModel, duration: &str) -> String {
     for [x1, y, x2] in stage.platforms {
         parts.push(format!(
             "<polyline class=\"platform\" points=\"{},{} {},{} \" fill=\"none\" stroke=\"#1e293b\" stroke-width=\"1\"/>",
-            fmt(*x1, 3),
-            fmt(*y, 3),
-            fmt(*x2, 3),
-            fmt(*y, 3)
+            fmt(*x1, 2),
+            fmt(*y, 2),
+            fmt(*x2, 2),
+            fmt(*y, 2)
         ).replace(" \" fill", "\" fill"));
     }
     if stage.dynamic == Some(StageDynamic::Fod) {
@@ -392,10 +392,10 @@ fn render_stage(match_model: &MatchModel, duration: &str) -> String {
             ));
             parts.push(format!(
                 "<polyline class=\"platform\" points=\"{},{} {},{}\" fill=\"none\" stroke=\"#1e293b\" stroke-width=\"1\"/>",
-                fmt(fod.center.x1, 3),
-                fmt(fod.center.y, 3),
-                fmt(fod.center.x2, 3),
-                fmt(fod.center.y, 3)
+                fmt(fod.center.x1, 2),
+                fmt(fod.center.y, 2),
+                fmt(fod.center.x2, 2),
+                fmt(fod.center.y, 2)
             ));
         }
     }
@@ -526,11 +526,9 @@ struct ActorEntry {
 }
 
 struct ActorView<'a> {
-    player_index: i32,
     character_id: i32,
     character: &'a str,
     internal_id: Option<usize>,
-    color: &'a str,
     samples: &'a [Sample],
     is_follower: bool,
 }
@@ -646,7 +644,7 @@ fn render_shield(
         .map(|entry| {
             (
                 entry.frame,
-                fmt(entry.shield.map(|s| s.cx).unwrap_or(initial.cx), 3),
+                fmt(entry.shield.map(|s| s.cx).unwrap_or(initial.cx), 2),
             )
         })
         .collect();
@@ -655,7 +653,7 @@ fn render_shield(
         .map(|entry| {
             (
                 entry.frame,
-                fmt(entry.shield.map(|s| s.cy).unwrap_or(initial.cy), 3),
+                fmt(entry.shield.map(|s| s.cy).unwrap_or(initial.cy), 2),
             )
         })
         .collect();
@@ -664,7 +662,7 @@ fn render_shield(
         .map(|entry| {
             (
                 entry.frame,
-                fmt(entry.shield.map(|s| s.r).unwrap_or(0.0), 3),
+                fmt(entry.shield.map(|s| s.r).unwrap_or(0.0), 2),
             )
         })
         .collect();
@@ -708,8 +706,8 @@ fn render_shield(
     }
     format!(
         "<circle class=\"shield\" cx=\"{}\" cy=\"{}\" r=\"{}\" fill=\"{}\" opacity=\"{}\">{}</circle>",
-        fixed(initial.cx, 3),
-        fixed(initial.cy, 3),
+        fixed(initial.cx, 2),
+        fixed(initial.cy, 2),
         r.initial,
         color,
         if first.shield.is_some() { "0.6" } else { "0" },
@@ -737,8 +735,8 @@ fn hexagon_path(radius: f64) -> String {
             out.push_str(&format!(
                 "{}{} {}",
                 if index == 0 { "M" } else { "L" },
-                fmt(radius * x * scale, 3),
-                fmt(radius * y * scale, 3)
+                fmt(radius * x * scale, 2),
+                fmt(radius * y * scale, 2)
             ));
         }
         out.push_str(" Z");
@@ -762,7 +760,7 @@ fn render_shine(entries: &[ActorEntry], match_model: &MatchModel, duration: &str
             let shine = entry.shine.unwrap_or(initial);
             (
                 entry.frame,
-                format!("{} {}", fmt(shine.x, 3), fmt(shine.y, 3)),
+                format!("{} {}", fmt(shine.x, 2), fmt(shine.y, 2)),
             )
         })
         .collect();
@@ -804,8 +802,8 @@ fn render_shine(entries: &[ActorEntry], match_model: &MatchModel, duration: &str
     );
     format!(
         "<g class=\"shine\" transform=\"translate({} {})\" opacity=\"{}\">{}{}</g>",
-        fmt(initial.x, 3),
-        fmt(initial.y, 3),
+        fmt(initial.x, 2),
+        fmt(initial.y, 2),
         if entries[0].shine.is_some() { "1" } else { "0" },
         animations.join(""),
         path
@@ -884,7 +882,7 @@ fn item_position_animation(
     first_frame: i32,
     last_frame: i32,
 ) -> PositionAnimation {
-    let first = format!("{} {}", fmt(samples[0].x, 3), fmt(samples[0].y, 3));
+    let first = format!("{} {}", fmt(samples[0].x, 2), fmt(samples[0].y, 2));
     let mut values: Vec<String> = Vec::new();
     let mut times: Vec<f64> = Vec::new();
     if samples[0].frame > first_frame {
@@ -893,7 +891,7 @@ fn item_position_animation(
     }
     for sample in samples {
         let time = frame_time(sample.frame, first_frame, last_frame);
-        let value = format!("{} {}", fmt(sample.x, 3), fmt(sample.y, 3));
+        let value = format!("{} {}", fmt(sample.x, 2), fmt(sample.y, 2));
         if let Some(last_index) = times.len().checked_sub(1) {
             if time <= times[last_index] {
                 values[last_index] = value;
@@ -918,15 +916,24 @@ fn item_position_animation(
     }
 }
 
-fn render_items(match_model: &MatchModel, duration: &str) -> String {
+fn render_items(
+    match_model: &MatchModel,
+    duration: &str,
+    shapes: &[Option<String>],
+    shared_shapes: &HashMap<String, usize>,
+) -> String {
     let mut parts = Vec::new();
-    for track in &match_model.items {
+    for (track, shape) in match_model.items.iter().zip(shapes.iter()) {
         if track.samples.is_empty() {
             continue;
         }
-        let first = &track.samples[0];
-        let Some(shape) = item_shape(track.type_id, first.state, first.missile_type) else {
+        let Some(shape) = shape else {
             continue;
+        };
+        let first = &track.samples[0];
+        let shape_markup = match shared_shapes.get(shape) {
+            Some(id) => format!("<use href=\"#s{id}\"/>"),
+            None => shape.clone(),
         };
         let position = item_position_animation(
             &track.samples,
@@ -968,15 +975,15 @@ fn render_items(match_model: &MatchModel, duration: &str) -> String {
             "<g transform=\"scale({})\">{}{}</g>",
             if first.facing < 0 { "-1 1" } else { "1 1" },
             facing_animate,
-            shape
+            shape_markup
         );
         parts.push(format!(
             "<g class=\"item\" data-type=\"{}\" opacity=\"{}\">\n      {}\n      <g transform=\"translate({} {})\">{}{}</g>\n    </g>",
             track.type_id,
             visibility.initial,
             visibility.animate,
-            fmt(first.x, 3),
-            fmt(first.y, 3),
+            fmt(first.x, 2),
+            fmt(first.y, 2),
             translate_animate,
             facing_group
         ));
@@ -1299,6 +1306,7 @@ fn build_pose_elements(
     first_frame: i32,
     last_frame: i32,
     duration: &str,
+    shared_paths: &HashMap<Arc<str>, usize>,
 ) -> String {
     let mut runs: Vec<PoseRun> = Vec::new();
     for entry in entries {
@@ -1344,19 +1352,42 @@ fn build_pose_elements(
                 physical_first_frame,
                 duration,
             );
-            format!(
-                "<path d=\"{}\" opacity=\"{}\">{}</path>",
-                escape_xml(path),
-                timeline.initial,
-                timeline.animate
-            )
+            if let Some(id) = shared_paths.get(path) {
+                format!(
+                    "<use href=\"#p{}\" opacity=\"{}\">{}</use>",
+                    id, timeline.initial, timeline.animate
+                )
+            } else {
+                format!(
+                    "<path d=\"{}\" opacity=\"{}\">{}</path>",
+                    escape_xml(path),
+                    timeline.initial,
+                    timeline.animate
+                )
+            }
         })
         .collect();
     elements.join("\n")
 }
 
-fn render_actor(view: &ActorView<'_>, match_model: &MatchModel, duration: &str) -> String {
-    let (aligned, entries, pack) = resolve_actor_entries(view, match_model);
+struct ResolvedActor {
+    player_index: i32,
+    color: &'static str,
+    is_follower: bool,
+    aligned: Vec<Sample>,
+    entries: Vec<ActorEntry>,
+    pack: Arc<LabPack>,
+}
+
+fn render_actor(
+    actor: &ResolvedActor,
+    match_model: &MatchModel,
+    duration: &str,
+    shared_paths: &HashMap<Arc<str>, usize>,
+) -> String {
+    let aligned = &actor.aligned;
+    let entries = &actor.entries;
+    let pack = &actor.pack;
     if aligned.is_empty() || entries.is_empty() {
         return String::new();
     }
@@ -1372,7 +1403,7 @@ fn render_actor(view: &ActorView<'_>, match_model: &MatchModel, duration: &str) 
         .collect();
     let rotation_entries: Vec<(i32, String)> = entries
         .iter()
-        .map(|entry| (entry.frame, fmt(entry.rotation, 3)))
+        .map(|entry| (entry.frame, fmt(entry.rotation, 2)))
         .collect();
     let stroke_entries: Vec<(i32, String)> = entries
         .iter()
@@ -1383,7 +1414,7 @@ fn render_actor(view: &ActorView<'_>, match_model: &MatchModel, duration: &str) 
         .map(|sample| {
             (
                 sample.frame,
-                format!("{} {}", fmt(sample.x, 3), fmt(sample.y, 3)),
+                format!("{} {}", fmt(sample.x, 2), fmt(sample.y, 2)),
             )
         })
         .collect();
@@ -1477,32 +1508,33 @@ fn render_actor(view: &ActorView<'_>, match_model: &MatchModel, duration: &str) 
         ),
         _ => String::new(),
     };
-    let scale = fmt(pack.scale, 4);
+    let scale = fmt(pack.scale, 3);
     let poses = build_pose_elements(
-        &entries,
+        entries,
         match_model.first_frame,
         match_model.last_frame,
         duration,
+        shared_paths,
     );
-    let shield = render_shield(view.color, &entries, match_model, duration);
-    let shine = render_shine(&entries, match_model, duration);
+    let shield = render_shield(actor.color, entries, match_model, duration);
+    let shine = render_shine(entries, match_model, duration);
     format!(
         "<g class=\"player{}\" data-player=\"{}\"{}>{}\n    <g transform=\"translate({} {})\">\n      {}{}\n      <g transform=\"translate(0 8)\">\n        <g transform=\"rotate({})\">\n          {}\n          <g transform=\"translate(0 -8)\">\n            <g transform=\"scale({} {})\">\n              <g transform=\"scale({} 1)\">\n                {}\n                <g transform=\"scale(.1 -.1) translate(-500 -500)\">\n                  <g class=\"poses\" fill=\"{}\" stroke=\"{}\" stroke-width=\"2\">{}\n                    {}\n                  </g>\n                </g>\n              </g>\n            </g>\n          </g>\n        </g>\n      </g>\n    </g>\n    {}\n    {}\n  </g>",
-        if view.is_follower { " follower" } else { "" },
-        view.player_index,
+        if actor.is_follower { " follower" } else { "" },
+        actor.player_index,
         opacity_attr,
         opacity_line,
-        fmt(aligned[0].x, 3),
-        fmt(aligned[0].y, 3),
+        fmt(aligned[0].x, 2),
+        fmt(aligned[0].y, 2),
         position_animate,
         fallback_position,
-        fmt(first.rotation, 3),
+        fmt(first.rotation, 2),
         rotation_animate,
         scale,
         scale,
         if first.facing < 0 { -1 } else { 1 },
         facing_animate,
-        view.color,
+        actor.color,
         first.outer_color,
         stroke_animate,
         poses,
@@ -1814,36 +1846,124 @@ pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> St
         .join(" vs ");
     let world_transform = compute_world_transform(match_model.stage);
 
-    let mut actors = Vec::new();
+    let mut resolved_actors: Vec<ResolvedActor> = Vec::new();
     for player in &match_model.players {
         let view = ActorView {
-            player_index: player.player_index,
             character_id: player.character_id,
             character: &player.character,
             internal_id: None,
-            color: player.color,
             samples: &player.samples,
             is_follower: false,
         };
-        actors.push(render_actor(&view, match_model, &duration));
+        let (aligned, entries, pack) = resolve_actor_entries(&view, match_model);
+        if !aligned.is_empty() && !entries.is_empty() {
+            resolved_actors.push(ResolvedActor {
+                player_index: player.player_index,
+                color: player.color,
+                is_follower: false,
+                aligned,
+                entries,
+                pack,
+            });
+        }
         if let Some(follower) = &player.follower {
             if !follower.samples.is_empty() {
                 let follower_view = ActorView {
-                    player_index: player.player_index,
                     character_id: player.character_id,
                     character: &player.character,
                     internal_id: follower.internal_id,
-                    color: follower.color,
                     samples: &follower.samples,
                     is_follower: true,
                 };
-                actors.push(render_actor(&follower_view, match_model, &duration));
+                let (aligned, entries, pack) = resolve_actor_entries(&follower_view, match_model);
+                if !aligned.is_empty() && !entries.is_empty() {
+                    resolved_actors.push(ResolvedActor {
+                        player_index: player.player_index,
+                        color: follower.color,
+                        is_follower: true,
+                        aligned,
+                        entries,
+                        pack,
+                    });
+                }
             }
         }
     }
 
+    let mut path_counts: HashMap<Arc<str>, usize> = HashMap::new();
+    for actor in &resolved_actors {
+        let mut seen: HashSet<Arc<str>> = HashSet::new();
+        for entry in &actor.entries {
+            if seen.insert(entry.path.clone()) {
+                *path_counts.entry(entry.path.clone()).or_insert(0) += 1;
+            }
+        }
+    }
+    let mut shared_path_list: Vec<Arc<str>> = Vec::new();
+    let mut shared_path_ids: HashMap<Arc<str>, usize> = HashMap::new();
+    for actor in &resolved_actors {
+        let mut seen: HashSet<Arc<str>> = HashSet::new();
+        for entry in &actor.entries {
+            if !seen.insert(entry.path.clone()) {
+                continue;
+            }
+            if path_counts.get(&entry.path).copied().unwrap_or(0) >= 2
+                && !shared_path_ids.contains_key(&entry.path)
+            {
+                let id = shared_path_list.len();
+                shared_path_ids.insert(entry.path.clone(), id);
+                shared_path_list.push(entry.path.clone());
+            }
+        }
+    }
+    let shared_path_lookup: HashMap<Arc<str>, usize> = shared_path_ids.clone();
+
+    let item_shapes: Vec<Option<String>> = match_model
+        .items
+        .iter()
+        .map(|track| {
+            track
+                .samples
+                .first()
+                .and_then(|first| item_shape(track.type_id, first.state, first.missile_type))
+        })
+        .collect();
+    let mut shape_counts: HashMap<String, usize> = HashMap::new();
+    for shape in item_shapes.iter().flatten() {
+        *shape_counts.entry(shape.clone()).or_insert(0) += 1;
+    }
+    let mut shared_shape_list: Vec<String> = Vec::new();
+    let mut shared_shape_ids: HashMap<String, usize> = HashMap::new();
+    for shape in item_shapes.iter().flatten() {
+        if shape_counts.get(shape).copied().unwrap_or(0) >= 2
+            && !shared_shape_ids.contains_key(shape)
+        {
+            let id = shared_shape_list.len();
+            shared_shape_ids.insert(shape.clone(), id);
+            shared_shape_list.push(shape.clone());
+        }
+    }
+
+    let mut defs_parts: Vec<String> = Vec::new();
+    for (id, path) in shared_path_list.iter().enumerate() {
+        defs_parts.push(format!("<path id=\"p{id}\" d=\"{}\"/>", escape_xml(path)));
+    }
+    for (id, shape) in shared_shape_list.iter().enumerate() {
+        defs_parts.push(format!("<g id=\"s{id}\">{shape}</g>"));
+    }
+    let defs_block = if defs_parts.is_empty() {
+        String::new()
+    } else {
+        format!("  <defs>\n    {}\n  </defs>\n", defs_parts.join("\n    "))
+    };
+
+    let actors: Vec<String> = resolved_actors
+        .iter()
+        .map(|actor| render_actor(actor, match_model, &duration, &shared_path_lookup))
+        .collect();
+
     let document = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 730 600\" role=\"img\" aria-labelledby=\"title desc\" preserveAspectRatio=\"xMidYMid meet\" style=\"max-width: 900px; height: auto;\">\n  <title id=\"title\">{} on {}</title>\n  <desc id=\"desc\">Animated SVG of {} ({}) on {}; {} second replay with a 3 second hold before looping.</desc>\n  {}\n  <g class=\"world\" transform=\"{}\">\n    {}\n    {}\n    {}\n  </g>\n  {}\n</svg>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 730 600\" role=\"img\" aria-labelledby=\"title desc\" preserveAspectRatio=\"xMidYMid meet\" style=\"max-width: 900px; height: auto;\">\n  <title id=\"title\">{} on {}</title>\n  <desc id=\"desc\">Animated SVG of {} ({}) on {}; {} second replay with a 3 second hold before looping.</desc>\n  {}\n{}  <g class=\"world\" transform=\"{}\">\n    {}\n    {}\n    {}\n  </g>\n  {}\n</svg>",
         escape_xml(&matchup),
         escape_xml(match_model.stage.name),
         escape_xml(&names),
@@ -1851,10 +1971,16 @@ pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> St
         escape_xml(match_model.stage.name),
         fixed(match_model.duration_seconds, 2),
         style_block(),
+        defs_block,
         world_transform,
         render_stage(match_model, &duration),
         actors.join("\n"),
-        render_items(match_model, &duration),
+        render_items(
+            match_model,
+            &duration,
+            &item_shapes,
+            &shared_shape_ids
+        ),
         render_hud(match_model, &duration)
     );
     let retimed = retime_animations(document, match_model.duration_seconds, total_seconds);

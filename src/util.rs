@@ -58,7 +58,7 @@ pub fn fmt(value: f64, digits: usize) -> String {
 }
 
 pub fn fmt_time(value: f64) -> String {
-    fmt(value.clamp(0.0, 1.0), 6)
+    fmt(value.clamp(0.0, 1.0), 5)
 }
 
 pub fn escape_xml(value: &str) -> String {
