@@ -10,11 +10,13 @@ fn project_root() -> PathBuf {
 }
 
 fn sample_replay() -> PathBuf {
-    project_root().join("..").join("test.slp")
+    project_root().join("test").join("fod_drmario_fox.slp")
 }
 
 fn stadium_replay() -> PathBuf {
-    project_root().join("test").join("CriminalOblongWorm.slp")
+    project_root()
+        .join("test")
+        .join("unfrozen_ps_falco_marth.slp")
 }
 
 fn run_cli(args: &[&str]) -> Output {
@@ -59,7 +61,21 @@ fn cli_help_and_argument_validation() {
     assert!(stdout.contains("Usage:"));
     assert!(!stdout.contains("--include-countdown"));
     assert!(!stdout.contains("--skip-countdown"));
-    assert!(stdout.contains("default 900, capped at 900"));
+    assert!(stdout.contains("default 900"));
+    assert!(!stdout.contains("capped at 900"));
+    for flag in [
+        "--max-pose-keyframes",
+        "--max-position-keyframes",
+        "--no-trails",
+    ] {
+        assert!(
+            !stdout.contains(flag),
+            "unexpected legacy option in help: {flag}"
+        );
+        let removed = run_cli(&[flag]);
+        assert_eq!(removed.status.code(), Some(2));
+        assert!(stderr_text(&removed).contains("Unknown option"));
+    }
 
     let missing = run_cli(&[]);
     assert_eq!(missing.status.code(), Some(2));
@@ -115,8 +131,8 @@ fn renders_real_replay_end_to_end_with_exact_assets_and_live_hud() {
 
     let svg = fs::read_to_string(&output_path).unwrap();
     assert_eq!(svg.as_bytes().len(), summary_bytes);
-    assert!(svg.contains("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"900\" height=\"740\" viewBox=\"0 0 730 600\""));
-    assert!(svg.contains("style=\"max-width: 900px; height: auto;\""));
+    assert!(svg.contains("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1200\" height=\"986\" viewBox=\"0 0 730 600\""));
+    assert!(svg.contains("style=\"height: auto;\""));
     assert!(svg.contains("background: transparent"));
     assert!(svg.contains("@media (prefers-color-scheme: dark)"));
     assert!(!svg.contains("<rect class=\"background\""));

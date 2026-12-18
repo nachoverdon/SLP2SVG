@@ -16,7 +16,6 @@ use std::sync::{Arc, OnceLock};
 
 const VIEW_W: f64 = 730.0;
 const VIEW_H: f64 = 600.0;
-const MAX_WIDTH: i32 = 900;
 const DEFAULT_WIDTH: i32 = 900;
 const STAGE_PADDING: f64 = 20.0;
 const LOOP_HOLD_SECONDS: f64 = 3.0;
@@ -44,9 +43,6 @@ fn fallback_pack() -> Arc<LabPack> {
 pub struct RenderOptions {
     pub width: Option<i32>,
     pub height: Option<i32>,
-    pub trails: Option<bool>,
-    pub max_pose_keyframes: Option<i32>,
-    pub max_position_keyframes: Option<i32>,
 }
 
 fn clamp(value: f64, min: f64, max: f64) -> f64 {
@@ -1822,10 +1818,7 @@ fn style_block() -> &'static str {
 
 /// Render a complete match model as a self-contained animated SVG.
 pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> String {
-    let width = options
-        .width
-        .map(|w| w.clamp(1, MAX_WIDTH))
-        .unwrap_or(DEFAULT_WIDTH);
+    let width = options.width.map(|w| w.max(1)).unwrap_or(DEFAULT_WIDTH);
     let height = match options.height {
         Some(h) if h >= 1 => h,
         _ => ((width as f64 * VIEW_H / VIEW_W) + 0.5).floor() as i32,
@@ -1963,7 +1956,7 @@ pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> St
         .collect();
 
     let document = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 730 600\" role=\"img\" aria-labelledby=\"title desc\" preserveAspectRatio=\"xMidYMid meet\" style=\"max-width: 900px; height: auto;\">\n  <title id=\"title\">{} on {}</title>\n  <desc id=\"desc\">Animated SVG of {} ({}) on {}; {} second replay with a 3 second hold before looping.</desc>\n  {}\n{}  <g class=\"world\" transform=\"{}\">\n    {}\n    {}\n    {}\n  </g>\n  {}\n</svg>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 730 600\" role=\"img\" aria-labelledby=\"title desc\" preserveAspectRatio=\"xMidYMid meet\" style=\"height: auto;\">\n  <title id=\"title\">{} on {}</title>\n  <desc id=\"desc\">Animated SVG of {} ({}) on {}; {} second replay with a 3 second hold before looping.</desc>\n  {}\n{}  <g class=\"world\" transform=\"{}\">\n    {}\n    {}\n    {}\n  </g>\n  {}\n</svg>",
         escape_xml(&matchup),
         escape_xml(match_model.stage.name),
         escape_xml(&names),

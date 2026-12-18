@@ -19,13 +19,10 @@ Usage:
 
 Options:
   -o, --out <path>             Output .svg file, or directory for multiple inputs / watch mode
-  --width <px>                 SVG width attribute (default 900, capped at 900)
+  --width <px>                 SVG width attribute (default 900)
   --height <px>                SVG height attribute (default proportional to viewBox)
   --from <frame>               First frame to render (default: the first available frame)
   --to <frame>                 Last frame to render (default: the last available frame)
-  --max-pose-keyframes <n>     Accepted for compatibility (exact poses are always kept)
-  --max-position-keyframes <n> Accepted for compatibility (exact positions are always kept)
-  --no-trails                  Accepted for compatibility (trails are never drawn)
   --watch <dir>                Watch a replay folder and render each new stable .slp
   --poll <ms>                  Watch scan interval in milliseconds (default 1000)
   --stability <ms>             Watch: file must stay unchanged this long (default 4000)
@@ -48,12 +45,9 @@ struct CliOptions {
     height: Option<String>,
     from: Option<String>,
     to: Option<String>,
-    max_pose_keyframes: Option<String>,
-    max_position_keyframes: Option<String>,
     watch: Option<String>,
     poll: Option<String>,
     stability: Option<String>,
-    no_trails: bool,
     json: bool,
     quiet: bool,
     help: bool,
@@ -67,9 +61,6 @@ fn option_key(flag: &str) -> Option<&'static str> {
         "--height" => "height",
         "--from" => "from",
         "--to" => "to",
-        "--max-pose-keyframes" => "maxPoseKeyframes",
-        "--max-position-keyframes" => "maxPositionKeyframes",
-        "--no-trails" => "noTrails",
         "--watch" => "watch",
         "--poll" => "poll",
         "--stability" => "stability",
@@ -87,7 +78,6 @@ fn is_flag_key(key: &str) -> bool {
 
 fn set_flag(options: &mut CliOptions, key: &str) {
     match key {
-        "noTrails" => options.no_trails = true,
         "json" => options.json = true,
         "quiet" => options.quiet = true,
         "help" => options.help = true,
@@ -103,8 +93,6 @@ fn set_value(options: &mut CliOptions, key: &str, value: String) {
         "height" => options.height = Some(value),
         "from" => options.from = Some(value),
         "to" => options.to = Some(value),
-        "maxPoseKeyframes" => options.max_pose_keyframes = Some(value),
-        "maxPositionKeyframes" => options.max_position_keyframes = Some(value),
         "watch" => options.watch = Some(value),
         "poll" => options.poll = Some(value),
         "stability" => options.stability = Some(value),
@@ -455,42 +443,11 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let max_pose = match int_option(
-        options.max_pose_keyframes.as_deref(),
-        "max-pose-keyframes",
-        2,
-    ) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("{error}");
-            return ExitCode::from(2);
-        }
-    };
-    let max_position = match int_option(
-        options.max_position_keyframes.as_deref(),
-        "max-position-keyframes",
-        2,
-    ) {
-        Ok(value) => value,
-        Err(error) => {
-            eprintln!("{error}");
-            return ExitCode::from(2);
-        }
-    };
     if let Some(width) = width {
         render_options.width = Some(width.clamp(1, i32::MAX as i64) as i32);
     }
     if let Some(height) = height {
         render_options.height = Some(height.clamp(1, i32::MAX as i64) as i32);
-    }
-    if let Some(max_pose) = max_pose {
-        render_options.max_pose_keyframes = Some(max_pose as i32);
-    }
-    if let Some(max_position) = max_position {
-        render_options.max_position_keyframes = Some(max_position as i32);
-    }
-    if options.no_trails {
-        render_options.trails = Some(false);
     }
     input_options.from_frame = from_frame;
     input_options.to_frame = to_frame;

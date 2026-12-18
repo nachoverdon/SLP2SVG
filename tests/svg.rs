@@ -318,7 +318,7 @@ fn renders_transparent_theme_aware_self_contained_svg_without_replay_chrome() {
     let svg = render_match_svg(&model, &RenderOptions::default());
     assert!(svg.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
     assert!(svg.contains("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"900\" height=\"740\" viewBox=\"0 0 730 600\" role=\"img\""));
-    assert!(svg.contains("style=\"max-width: 900px; height: auto;\""));
+    assert!(svg.contains("style=\"height: auto;\""));
     assert!(svg.contains("dur=\"5.000s\""));
     assert!(svg.contains("keyTimes=\""));
     assert!(svg.contains(";0.4;1\""));
@@ -577,17 +577,19 @@ fn key_times_strictly_monotonic_for_all_animations() {
 }
 
 #[test]
-fn width_is_capped_and_height_is_proportional() {
+fn width_defaults_to_900_and_larger_widths_are_honored() {
     let model = make_model(601, "Fox <&> \"Main\"", 31);
-    let capped = render_match_svg(
+    let default = render_match_svg(&model, &RenderOptions::default());
+    assert!(default.contains("width=\"900\" height=\"740\" viewBox=\"0 0 730 600\""));
+    let wide = render_match_svg(
         &model,
         &RenderOptions {
             width: Some(1200),
             ..Default::default()
         },
     );
-    assert!(capped.contains("width=\"900\" height=\"740\" viewBox=\"0 0 730 600\""));
-    assert!(capped.contains("max-width: 900px"));
+    assert!(wide.contains("width=\"1200\" height=\"986\" viewBox=\"0 0 730 600\""));
+    assert!(!wide.contains("max-width: 900px"));
     let custom = render_match_svg(
         &model,
         &RenderOptions {
@@ -597,26 +599,6 @@ fn width_is_capped_and_height_is_proportional() {
         },
     );
     assert!(custom.contains("width=\"800\" height=\"500\" viewBox=\"0 0 730 600\""));
-    let compatible = render_match_svg(
-        &model,
-        &RenderOptions {
-            width: Some(800),
-            trails: Some(false),
-            max_pose_keyframes: Some(30),
-            max_position_keyframes: Some(30000),
-            ..Default::default()
-        },
-    );
-    assert_eq!(
-        compatible,
-        render_match_svg(
-            &model,
-            &RenderOptions {
-                width: Some(800),
-                ..Default::default()
-            }
-        )
-    );
 }
 
 #[test]

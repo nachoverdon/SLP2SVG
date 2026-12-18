@@ -2,22 +2,17 @@
 
 Convert a **Slippi** (Super Smash Bros. Melee) `.slp` replay into a self-contained, animated SVG.
 
-No GitHub upload, no tokens, no network calls at runtime: the replay is read locally and the SVG is written to disk. This is a native Rust port: the `.slp` event stream, UBJSON metadata and SlippiLab `.lab.gz` packs are parsed directly, with no Node.js runtime.
-
-```
-.slp replay ──▶ native SLP/UBJSON parser ──▶ normalized match model ──▶ animated SVG (SMIL + CSS, no JS)
-```
 
 ## What the SVG shows
 
 - **Full match, start to finish** — every gameplay frame, including the pre-game READY/GO countdown frames, looping at real-time 60 fps with a 3 second hold on the final frame before restarting.
 - **Exact SlippiLab vector fighters** — character poses come from the real SlippiLab `.lab` vector packs (all 27 characters, including separate Ice Climbers follower rendering). Each frame uses the pack's exact SVG path for the current action state and state frame, with discrete SMIL transitions, proper facing, up-B/DamageFlyRoll rotation, shield circles and Fox/Falco shine rings. During death animations (including star KO) the fighter fades to transparent, stays hidden while dead, and returns on the angel platform during Rebirth/RebirthWait.
-- **Accurate stages, six supported stages only** — Battlefield, Final Destination, Yoshi's Story, Dream Land, Pokémon Stadium (frozen layout) and Fountain of Dreams. Geometry matches SlippiLab's stage definitions. Fountain of Dreams' side platforms move over time from the replay's stage events, and Yoshi's Story's Randall moves along its per-frame path. Blastzone guide lines are not drawn. Any other stage fails with a clear unsupported-stage error instead of a fallback.
+- **Accurate stages, six supported stages only** — Battlefield, Final Destination, Yoshi's Story, Dream Land, Pokémon Stadium (frozen layout) and Fountain of Dreams. Geometry matches SlippiLab's stage definitions. Fountain of Dreams' side platforms move over time from the replay's stage events, and Yoshi's Story's Randall moves along its per-frame path. **Any other stage fails with a clear unsupported-stage error instead of a fallback.**
 - **Projectiles and items** — Fox/Falco lasers, Dr. Mario's pills, fireballs, needles, eggs, turnips, Samus's projectiles and other projectile entries are drawn from the replay's item stream and move with their recorded positions. Cosmetic item entries with no useful visual (shadows, capes, the Fox/Falco blaster prop) are skipped.
-- **Live player HUD** — stacked top to bottom: `Player name (character)`, the live damage percent, then the stock icons. Values animate in sync with the match using discrete SMIL steps, and names use each player's SlippiLab color and are XML-escaped.
-- **Timeline and replay date** — a progress bar with a circular head at the bottom tracks the match duration, with the total duration label and the replay's date/time in small text at the bottom right.
+- **Live player HUD** — Player name, character, live damage percent and stock count. Values animate in sync with the match using discrete SMIL steps.
+- **Timeline and replay date** — a progress bar tracks the match duration, with the total duration label and the replay's date/time in small text at the bottom right.
 - **Transparent and theme-aware** — the SVG has no opaque background; stage, HUD outlines and stock outlines adapt to `prefers-color-scheme` (light/dark). There is no replay chrome, match hash, frame count, footer, pulsing dot or movement trail.
-- **Responsive sizing** — default width is 900px (maximum allowed is 900px, larger `--width` values are clamped). Height defaults to the proportional 730×600 viewBox height.
+- **Responsive sizing** — default width is 900px; any positive `--width` value is honored. Height defaults to the proportional 730×600 viewBox height.
 
 The SVG uses only embedded SMIL animation and CSS, with no scripts or external resources.
 
@@ -59,8 +54,8 @@ cargo run --release -- /path/to/my-match.slp
 Example with this repo's sample replay:
 
 ```bash
-cargo run --release -- ../test.slp -o out/test-match.svg
-# Rendered test.slp -> out/test-match.svg
+cargo run --release -- test/fod_drmario_fox.slp -o out/fod_drmario_fox.svg
+# Rendered fod_drmario_fox.slp -> out/fod_drmario_fox.svg
 #   Fountain of Dreams · 10,999 frames (3:03) · Promanuel2009 (Dr. Mario) vs bazoo (Fox)
 #   5.53 MB SVG in 0.58s
 ```
@@ -70,7 +65,7 @@ cargo run --release -- ../test.slp -o out/test-match.svg
 | Option | Description |
 | --- | --- |
 | `-o, --out <path>` | Output `.svg` file, or a directory for multiple inputs / watch mode. Defaults to `<replay>.svg` next to each input. |
-| `--width <px>` | SVG width attribute (default `900`, capped at `900`). |
+| `--width <px>` | SVG width attribute (default `900`). |
 | `--height <px>` | SVG height attribute (default proportional to the 730×600 viewBox). |
 | `--from <frame>` / `--to <frame>` | Render only a frame window (clamped to the available frames). |
 | `--watch <dir>` | Watch a replay folder and render every new/modified stable `.slp` to `--out` (default `./renders`). |
@@ -78,7 +73,6 @@ cargo run --release -- ../test.slp -o out/test-match.svg
 | `--json` | Print a machine-readable summary to stdout. |
 | `-q, --quiet` | Suppress progress output. |
 | `-h, --help`, `-v, --version` | Help and version. |
-| `--max-pose-keyframes`, `--max-position-keyframes`, `--no-trails` | Accepted for compatibility with older invocations; exact poses/positions are always kept and trails are never drawn. |
 
 ## Watch a replay folder
 
@@ -122,7 +116,11 @@ src/
 assets/
   slippilab/          SlippiLab character packs (`*.lab.gz`), action names and MIT license
 test/
-  CriminalOblongWorm.slp
+  fod_drmario_fox.slp
+  teams_dl_4_ics.slp
+  teams_frozenps_falco_puff_pichu_cfalcon.slp
+  unfrozen_ps_falco_marth.slp
+tests/
   model.rs, svg.rs, integration.rs
 ```
 
@@ -132,7 +130,7 @@ test/
 cargo test
 ```
 
-The suite covers model normalization (frame window, countdown, stock losses, action-start inputs, FoD stage-event timeline, item tracks, 4 players, Ice Climbers follower, unsupported stages), SVG output (transparent/dark-mode CSS, no replay chrome/trails/hash/blastzones, exact SlippiLab paths and colors, live HUD percent/stocks, player+character names above percent and stocks, timeline/date, projectiles/items, valid SMIL keyTimes, 3 second hold, moving FoD platforms, Randall, shields/shine/rotation, width cap), and end-to-end CLI renders of the real `../test.slp` and `test/CriminalOblongWorm.slp` replays. End-to-end tests render both bundled real replays and verify counts, timings, assets, HUD values and opacity behavior.
+The suite covers model normalization (frame window, countdown, stock losses, action-start inputs, FoD stage-event timeline, item tracks, 4 players, Ice Climbers follower, unsupported stages), SVG output (transparent/dark-mode CSS, no replay chrome/trails/hash/blastzones, exact SlippiLab paths and colors, live HUD percent/stocks, player+character names above percent and stocks, timeline/date, projectiles/items, valid SMIL keyTimes, 3 second hold, moving FoD platforms, Randall, shields/shine/rotation, width sizing), and end-to-end CLI renders of the real `test/fod_drmario_fox.slp` and `test/unfrozen_ps_falco_marth.slp` replays. End-to-end tests render both bundled real replays and verify counts, timings, assets, HUD values and opacity behavior.
 
 ## Limitations
 
