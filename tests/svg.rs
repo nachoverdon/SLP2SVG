@@ -870,6 +870,36 @@ fn renders_projectile_item_shapes_with_spawn_accurate_visibility() {
 }
 
 #[test]
+fn charging_smash_uses_yellow_outer_stroke() {
+    let mut frames = BTreeMap::new();
+    let counters = [1.0, 2.0, 2.0, 3.0];
+    for (frame_number, counter) in counters.into_iter().enumerate() {
+        let mut post = single_post(frame_number as i32, 63, 0.0, 0.0, 1);
+        post.action_state_counter = Some(counter);
+        let mut players = BTreeMap::new();
+        players.insert(
+            0,
+            PlayerFrame {
+                pre: None,
+                post: Some(post),
+            },
+        );
+        frames.insert(
+            frame_number as i32,
+            Frame {
+                frame: Some(frame_number as i32),
+                players,
+                ..Default::default()
+            },
+        );
+    }
+    let model = make_single_player_model(frames, 31, 2, "Solo", 4);
+    let svg = render_match_svg(&model, &RenderOptions::default());
+    assert!(svg.contains("<animate attributeName=\"stroke\" values=\"black;yellow;black"));
+    assert_valid_smil(&svg);
+}
+
+#[test]
 fn shield_and_shine_follow_slippilab_formulas() {
     let guard_frames = {
         let mut frames = BTreeMap::new();

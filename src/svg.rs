@@ -631,6 +631,8 @@ fn resolve_actor_entries(
         let rotation = compute_rotation(view.character, sample, &resolved_name);
         let outer_color = if sample.start_l_cancel_missed {
             "red"
+        } else if sample.is_charging_smash {
+            "yellow"
         } else if sample.hurtbox_collision_state != HurtboxState::Vulnerable {
             "blue"
         } else {

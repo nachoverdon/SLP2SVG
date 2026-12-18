@@ -100,7 +100,7 @@ The watcher polls the folder (no extra dependency), waits for each replay's size
 - **Shields and shine:** shield radius uses SlippiLab's `shieldSize` formula and trigger strength; Fox/Falco down-B renders the blue hexagon ring. Their positions use discrete per-frame keyframes so they are already correctly placed on the exact frame they become visible.
 - **Compact SVG output:** SlippiLab pose paths are re-encoded with rounded absolute geometry and compact relative commands; world coordinates use 2 decimals and keyTimes use 5 decimals. Repeated pose paths (mirror matches, Ice Climbers Popo/Nana) and repeated projectile/item shapes are emitted once in `<defs>` and referenced with `<use>`.
 - **Death / respawn opacity:** the player group fades out over 60 frames during Dead* action states (`DeadDown` through `DeadUpFallHitCameraIce`), stays at opacity 0 while dead, and returns to opacity 1 on `Rebirth`/`RebirthWait`. The fade is tracked from the full replay, so clipped frame windows starting mid-death keep the correct opacity.
-- **L-cancel / intangible state:** the outer stroke is red when an action's l-cancel was missed, blue when the hurtbox is invulnerable/intangible, otherwise black.
+- **L-cancel / intangible / smash-charge state:** the outer stroke is red when an action's l-cancel was missed, yellow while charging a smash attack, blue when the hurtbox is invulnerable/intangible, otherwise black.
 
 ## Architecture
 
@@ -123,10 +123,7 @@ src/
 assets/
   slippilab/          SlippiLab character packs (`*.lab.gz`), action names and MIT license
 test/
-  fod_drmario_fox.slp
-  teams_dl_4_ics.slp
-  teams_frozenps_falco_puff_pichu_cfalcon.slp
-  unfrozen_ps_falco_marth.slp
+  \*.slp              .slp replay files for testing.
 tests/
   model.rs, svg.rs, integration.rs
 ```

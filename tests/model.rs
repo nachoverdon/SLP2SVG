@@ -448,6 +448,67 @@ fn pre_game_countdown_is_included_by_default() {
 }
 
 #[test]
+fn detects_charging_smash_attack_frames() {
+    let mut frames = BTreeMap::new();
+    let counters = [1.0, 2.0, 2.0, 2.0, 3.0];
+    for (frame_number, counter) in counters.into_iter().enumerate() {
+        let mut p = post();
+        p.action_state_id = Some(63); // AttackHi4
+        p.action_state_counter = Some(counter);
+        frames.insert(
+            frame_number as i32,
+            frame(frame_number as i32, vec![(0, p)]),
+        );
+    }
+    for frame_number in 5..=6 {
+        let mut p = post();
+        p.action_state_id = Some(14); // Wait: repeated counter is not a smash charge
+        p.action_state_counter = Some(0.0);
+        frames.insert(frame_number, frame(frame_number, vec![(0, p)]));
+    }
+    // State 60 (AttackS4S) repeated counter also charges.
+    for frame_number in 7..=8 {
+        let mut p = post();
+        p.action_state_id = Some(60);
+        p.action_state_counter = Some(5.0);
+        frames.insert(frame_number, frame(frame_number, vec![(0, p)]));
+    }
+    let settings = single_settings(31, 2);
+    let model = build_match_model(
+        Some(&settings),
+        None,
+        &frames,
+        None,
+        &ModelOptions::default(),
+    )
+    .unwrap();
+    let flags: Vec<bool> = model.players[0]
+        .samples
+        .iter()
+        .map(|sample| sample.is_charging_smash)
+        .collect();
+    assert_eq!(
+        flags,
+        vec![false, true, true, true, false, false, false, true, true]
+    );
+
+    // Clipping to a single mid-charge frame still knows it is charging.
+    let clipped = build_match_model(
+        Some(&settings),
+        None,
+        &frames,
+        None,
+        &ModelOptions {
+            from_frame: Some(3),
+            to_frame: Some(3),
+        },
+    )
+    .unwrap();
+    assert_eq!(clipped.players[0].samples.len(), 1);
+    assert!(clipped.players[0].samples[0].is_charging_smash);
+}
+
+#[test]
 fn death_fades_opacity_and_respawn_restores_it() {
     let mut frames = BTreeMap::new();
     let mut p = post();

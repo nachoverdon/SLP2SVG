@@ -44,6 +44,9 @@ pub struct Sample {
     /// Player-group opacity: fades during death states, stays 0 while dead,
     /// and restores to 1 on Rebirth/RebirthWait.
     pub opacity: f64,
+    /// True while holding a charged smash attack (AttackS4*/AttackHi4/AttackLw4
+    /// with a paused action-state counter).
+    pub is_charging_smash: bool,
     pub facing: i32,
     pub state_id: i32,
     pub state_frame: f64,
@@ -292,6 +295,7 @@ struct DraftSample {
     prev_x: Option<f64>,
     prev_y: Option<f64>,
     opacity: f64,
+    is_charging_smash: bool,
     facing: i32,
     state_id: i32,
     state_frame: f64,
@@ -390,6 +394,7 @@ fn build_sample(
         prev_x,
         prev_y,
         opacity: 1.0,
+        is_charging_smash: false,
         facing,
         state_id,
         state_frame: state_frame.max(0.0),
@@ -418,6 +423,7 @@ fn draft_to_sample(draft: DraftSample, frame: i32, x: f64, y: f64) -> Sample {
         prev_x: draft.prev_x.unwrap_or(x),
         prev_y: draft.prev_y.unwrap_or(y),
         opacity: draft.opacity,
+        is_charging_smash: draft.is_charging_smash,
         facing: draft.facing,
         state_id: draft.state_id,
         state_frame: draft.state_frame,
@@ -666,6 +672,61 @@ fn compute_camera_samples(
     samples
 }
 
+/// Chargeable smash attack action states.
+fn is_smash_attack_state(state_id: i32) -> bool {
+    matches!(state_id, 58..=64)
+}
+
+fn charging_smash_frames(
+    entries: &[(i32, &Frame)],
+    player_index: i32,
+    follower: bool,
+) -> HashSet<i32> {
+    let mut result = HashSet::new();
+    let mut run_key: Option<(i32, f64)> = None;
+    let mut run_frames: Vec<i32> = Vec::new();
+    let mut flush = |run_key: &mut Option<(i32, f64)>, run_frames: &mut Vec<i32>| {
+        if let Some((state_id, _)) = *run_key {
+            if run_frames.len() >= 2 && is_smash_attack_state(state_id) {
+                result.extend(run_frames.iter().copied());
+            }
+        }
+        *run_key = None;
+        run_frames.clear();
+    };
+    for (frame_number, frame) in entries {
+        let slot = if follower {
+            frame.followers.get(&player_index)
+        } else {
+            frame.players.get(&player_index)
+        };
+        let Some(post) = slot.and_then(|slot| slot.post.as_ref()) else {
+            flush(&mut run_key, &mut run_frames);
+            continue;
+        };
+        let state_id = post.action_state_id.unwrap_or(-1);
+        let counter = finite(post.action_state_counter);
+        if is_smash_attack_state(state_id) {
+            if let Some(counter) = counter {
+                let key = (state_id, counter);
+                if run_key == Some(key) {
+                    run_frames.push(*frame_number);
+                } else {
+                    flush(&mut run_key, &mut run_frames);
+                    run_key = Some(key);
+                    run_frames.push(*frame_number);
+                }
+            } else {
+                flush(&mut run_key, &mut run_frames);
+            }
+        } else {
+            flush(&mut run_key, &mut run_frames);
+        }
+    }
+    flush(&mut run_key, &mut run_frames);
+    result
+}
+
 fn death_opacity(
     state_id: i32,
     key: (i32, bool),
@@ -730,6 +791,25 @@ pub fn build_match_model(
         .map(|(order, entry)| actor_info(entry.player_index, order, &entry.source, is_teams))
         .collect();
 
+    let main_charging: HashMap<i32, HashSet<i32>> = players
+        .iter()
+        .map(|player| {
+            (
+                player.player_index,
+                charging_smash_frames(&entries, player.player_index, false),
+            )
+        })
+        .collect();
+    let follower_charging: HashMap<i32, HashSet<i32>> = players
+        .iter()
+        .map(|player| {
+            (
+                player.player_index,
+                charging_smash_frames(&entries, player.player_index, true),
+            )
+        })
+        .collect();
+
     let mut trackers: HashMap<(i32, bool), Tracker> = HashMap::new();
     let mut last_stocks: HashMap<i32, i32> = HashMap::new();
     let mut last_positions: HashMap<(i32, bool), (f64, f64)> = HashMap::new();
@@ -765,6 +845,10 @@ pub fn build_match_model(
                 );
                 draft.opacity =
                     death_opacity(draft.state_id, key, frame_number, &mut death_progress);
+                draft.is_charging_smash = main_charging
+                    .get(&player_index)
+                    .map(|frames| frames.contains(&frame_number))
+                    .unwrap_or(false);
                 let x = draft.x;
                 let y = draft.y;
                 trackers.insert(key, next_tracker);
@@ -811,6 +895,10 @@ pub fn build_match_model(
                 );
                 draft.opacity =
                     death_opacity(draft.state_id, key, frame_number, &mut death_progress);
+                draft.is_charging_smash = follower_charging
+                    .get(&player_index)
+                    .map(|frames| frames.contains(&frame_number))
+                    .unwrap_or(false);
                 let x = draft.x;
                 let y = draft.y;
                 trackers.insert(key, next_tracker);
