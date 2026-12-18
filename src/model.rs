@@ -634,6 +634,11 @@ fn compute_camera_samples(
             let Some(post) = frame.players.get(index).and_then(|slot| slot.post.as_ref()) else {
                 continue;
             };
+            // Do not let KO'd players drag the follow camera toward their
+            // off-screen/death positions.
+            if matches!(post.action_state_id, Some(0..=10)) {
+                continue;
+            }
             if let (Some(x), Some(y)) = (finite(post.position_x), finite(post.position_y)) {
                 points.push((x, y));
             }

@@ -19,7 +19,10 @@ const VIEW_H: f64 = 600.0;
 const DEFAULT_WIDTH: i32 = 900;
 const STAGE_PADDING: f64 = 20.0;
 const LOOP_HOLD_SECONDS: f64 = 3.0;
-const CAMERA_ZOOM: f64 = 2.0;
+/// Extra multiplier on top of the SlippiLab follow-camera scale. The follow
+/// camera already frames the players; 1.0 matches the reference viewer.
+const CAMERA_ZOOM: f64 = 1.0;
+const CAMERA_KEYFRAME_STEP: i32 = 4;
 
 const MAG_RADIUS: f64 = 30.0;
 const MAG_CLIP_RADIUS: f64 = 27.0;
@@ -247,39 +250,135 @@ fn linear_animation(
     }
 }
 
-struct WorldCamera {
+#[derive(Clone, Copy)]
+struct CameraFrame {
+    frame: i32,
+    cx: f64,
+    cy: f64,
     scale: f64,
-    tx: f64,
-    ty: f64,
 }
 
-impl WorldCamera {
-    fn from_stage(stage: &crate::stages::Stage) -> Self {
-        let [[left, bottom], [right, top]] = stage.blastzones;
-        let span_x = (right - left).max(1.0);
-        let span_y = (top - bottom).max(1.0);
-        let base_scale =
-            ((VIEW_W - STAGE_PADDING * 2.0) / span_x).min((VIEW_H - STAGE_PADDING * 2.0) / span_y);
-        let scale = base_scale * CAMERA_ZOOM;
-        let center_x = (left + right) / 2.0;
-        let center_y = (bottom + top) / 2.0;
-        let tx = VIEW_W / 2.0 - scale * center_x;
-        let ty = VIEW_H / 2.0 + scale * center_y;
-        Self { scale, tx, ty }
+struct CameraTrack {
+    frames: Vec<CameraFrame>,
+    by_frame: HashMap<i32, CameraFrame>,
+}
+
+impl CameraTrack {
+    fn from_model(match_model: &MatchModel) -> Self {
+        let mut frames: Vec<CameraFrame> = match_model
+            .camera_samples
+            .iter()
+            .map(|sample| CameraFrame {
+                frame: sample.frame,
+                cx: sample.cx,
+                cy: sample.cy,
+                scale: sample.scale * CAMERA_ZOOM,
+            })
+            .collect();
+        frames.sort_by_key(|frame| frame.frame);
+        if frames.is_empty() {
+            let [[left, bottom], [right, top]] = match_model.stage.blastzones;
+            let span_x = (right - left).max(1.0);
+            let span_y = (top - bottom).max(1.0);
+            let scale = ((VIEW_W - STAGE_PADDING * 2.0) / span_x)
+                .min((VIEW_H - STAGE_PADDING * 2.0) / span_y)
+                * CAMERA_ZOOM;
+            frames.push(CameraFrame {
+                frame: match_model.first_frame,
+                cx: (left + right) / 2.0,
+                cy: (bottom + top) / 2.0,
+                scale,
+            });
+        }
+        let by_frame = frames.iter().map(|frame| (frame.frame, *frame)).collect();
+        Self { frames, by_frame }
     }
 
-    fn transform_attr(&self) -> String {
-        format!(
-            "matrix({} 0 0 {} {} {})",
-            fmt(self.scale, 6),
-            fmt(-self.scale, 6),
-            fmt(self.tx, 2),
-            fmt(self.ty, 2)
+    fn at(&self, frame: i32) -> CameraFrame {
+        if let Some(sample) = self.by_frame.get(&frame) {
+            return *sample;
+        }
+        // Fallback for a frame without an exact camera sample: nearest sample.
+        let mut best = self.frames[0];
+        let mut best_distance = (best.frame - frame).abs();
+        for sample in &self.frames[1..] {
+            let distance = (sample.frame - frame).abs();
+            if distance < best_distance {
+                best = *sample;
+                best_distance = distance;
+            }
+        }
+        best
+    }
+
+    fn initial(&self) -> CameraFrame {
+        self.frames[0]
+    }
+
+    fn screen_point(camera: &CameraFrame, x: f64, y: f64) -> (f64, f64) {
+        (
+            VIEW_W / 2.0 + camera.scale * (x - camera.cx),
+            VIEW_H / 2.0 - camera.scale * (y - camera.cy),
         )
     }
 
-    fn screen_point(&self, x: f64, y: f64) -> (f64, f64) {
-        (self.scale * x + self.tx, -self.scale * y + self.ty)
+    fn animations(&self, first_frame: i32, last_frame: i32, duration: &str) -> (String, String) {
+        let mut selected: Vec<CameraFrame> = Vec::new();
+        let mut last_kept: Option<i32> = None;
+        for (index, sample) in self.frames.iter().enumerate() {
+            let keep = index == 0
+                || index + 1 == self.frames.len()
+                || last_kept
+                    .map(|last| sample.frame - last >= CAMERA_KEYFRAME_STEP)
+                    .unwrap_or(true);
+            if keep {
+                selected.push(*sample);
+                last_kept = Some(sample.frame);
+            }
+        }
+        let scale_entries: Vec<(i32, String)> = selected
+            .iter()
+            .map(|sample| {
+                (
+                    sample.frame,
+                    format!("{} {}", fmt(sample.scale, 3), fmt(sample.scale, 3)),
+                )
+            })
+            .collect();
+        let translate_entries: Vec<(i32, String)> = selected
+            .iter()
+            .map(|sample| {
+                (
+                    sample.frame,
+                    format!("{} {}", fmt(-sample.cx, 2), fmt(-sample.cy, 2)),
+                )
+            })
+            .collect();
+        let scale = linear_animation(&scale_entries, first_frame, last_frame);
+        let translate = linear_animation(&translate_entries, first_frame, last_frame);
+        let constant = |animation: &LinearAnimation| {
+            animation
+                .values
+                .split(';')
+                .all(|value| value == animation.initial)
+        };
+        let scale_animate = if constant(&scale) {
+            String::new()
+        } else {
+            format!(
+                "<animateTransform attributeName=\"transform\" type=\"scale\" values=\"{}\" keyTimes=\"{}\" calcMode=\"linear\" dur=\"{}\" repeatCount=\"indefinite\"/>",
+                scale.values, scale.times, duration
+            )
+        };
+        let translate_animate = if constant(&translate) {
+            String::new()
+        } else {
+            format!(
+                "<animateTransform attributeName=\"transform\" type=\"translate\" values=\"{}\" keyTimes=\"{}\" calcMode=\"linear\" dur=\"{}\" repeatCount=\"indefinite\"/>",
+                translate.values, translate.times, duration
+            )
+        };
+        (scale_animate, translate_animate)
     }
 }
 
@@ -1850,7 +1949,7 @@ struct MagnifierData {
 fn prepare_magnifier(
     actor: &ResolvedActor,
     match_model: &MatchModel,
-    camera: &WorldCamera,
+    camera: &CameraTrack,
     duration: &str,
 ) -> Option<MagnifierData> {
     if actor.is_follower || actor.aligned.is_empty() {
@@ -1858,7 +1957,8 @@ fn prepare_magnifier(
     }
     let mut frames: Vec<BubbleFrame> = Vec::with_capacity(actor.aligned.len());
     for sample in &actor.aligned {
-        let (sx, sy) = camera.screen_point(sample.x, sample.y);
+        let camera_frame = camera.at(sample.frame);
+        let (sx, sy) = CameraTrack::screen_point(&camera_frame, sample.x, sample.y);
         let dead = (0..=10).contains(&sample.state_id);
         let offscreen = sx < 0.0 || sx > VIEW_W || sy < 0.0 || sy > VIEW_H;
         let visible = offscreen && !dead && sample.opacity > 0.01;
@@ -2073,8 +2173,10 @@ pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> St
         .map(|player| player.name.as_str())
         .collect::<Vec<_>>()
         .join(" vs ");
-    let camera = WorldCamera::from_stage(match_model.stage);
-    let world_transform = camera.transform_attr();
+    let camera = CameraTrack::from_model(match_model);
+    let initial_camera = camera.initial();
+    let (camera_scale_animate, camera_translate_animate) =
+        camera.animations(match_model.first_frame, match_model.last_frame, &duration);
 
     let mut resolved_actors: Vec<ResolvedActor> = Vec::new();
     for player in &match_model.players {
@@ -2203,6 +2305,22 @@ pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> St
         .iter()
         .map(|actor| render_actor(actor, match_model, &duration, &shared_path_lookup))
         .collect();
+    let stage_markup = render_stage(match_model, &duration);
+    let items_markup = render_items(match_model, &duration, &item_shapes, &shared_shape_ids);
+    let camera_layer = format!(
+        "<g class=\"camera-root\" transform=\"translate({} {})\">\n    <g class=\"camera-scale\" transform=\"scale({} {})\">\n      {}\n      <g transform=\"scale(1 -1)\">\n        <g class=\"camera-pan\" transform=\"translate({} {})\">\n          {}\n          <g class=\"world\">\n            {}\n            {}\n            {}\n          </g>\n        </g>\n      </g>\n    </g>\n  </g>",
+        fmt(VIEW_W / 2.0, 2),
+        fmt(VIEW_H / 2.0, 2),
+        fmt(initial_camera.scale, 3),
+        fmt(initial_camera.scale, 3),
+        camera_scale_animate,
+        fmt(-initial_camera.cx, 2),
+        fmt(-initial_camera.cy, 2),
+        camera_translate_animate,
+        stage_markup,
+        actors.join("\n"),
+        items_markup
+    );
     let magnifier_markup: Vec<String> = magnifier_data.iter().map(render_magnifier).collect();
     let magnifier_block = if magnifier_markup.is_empty() {
         String::new()
@@ -2214,7 +2332,7 @@ pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> St
     };
 
     let document = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 730 600\" role=\"img\" aria-labelledby=\"title desc\" preserveAspectRatio=\"xMidYMid meet\" style=\"height: auto;\">\n  <title id=\"title\">{} on {}</title>\n  <desc id=\"desc\">Animated SVG of {} ({}) on {}; {} second replay with a 3 second hold before looping.</desc>\n  {}\n{}  <g class=\"world\" transform=\"{}\">\n    {}\n    {}\n    {}\n  </g>\n{}  {}\n</svg>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 730 600\" role=\"img\" aria-labelledby=\"title desc\" preserveAspectRatio=\"xMidYMid meet\" style=\"height: auto;\">\n  <title id=\"title\">{} on {}</title>\n  <desc id=\"desc\">Animated SVG of {} ({}) on {}; {} second replay with a 3 second hold before looping.</desc>\n  {}\n{}  {}\n{}  {}\n</svg>",
         escape_xml(&matchup),
         escape_xml(match_model.stage.name),
         escape_xml(&names),
@@ -2223,15 +2341,7 @@ pub fn render_match_svg(match_model: &MatchModel, options: &RenderOptions) -> St
         fixed(match_model.duration_seconds, 2),
         style_block(),
         defs_block,
-        world_transform,
-        render_stage(match_model, &duration),
-        actors.join("\n"),
-        render_items(
-            match_model,
-            &duration,
-            &item_shapes,
-            &shared_shape_ids
-        ),
+        camera_layer,
         magnifier_block,
         render_hud(match_model, &duration)
     );

@@ -448,6 +448,59 @@ fn pre_game_countdown_is_included_by_default() {
 }
 
 #[test]
+fn camera_follows_visible_players_and_ignores_dead_players() {
+    let mut frames = BTreeMap::new();
+    for frame_number in 0..100 {
+        let mut p0 = post();
+        p0.position_x = Some(frame_number as f64 * 2.0);
+        let mut p1 = post();
+        p1.position_x = Some(frame_number as f64 * 2.0);
+        if frame_number >= 10 {
+            p1.action_state_id = Some(4); // DeadUpStar
+            p1.position_x = Some(1000.0);
+        }
+        frames.insert(frame_number, frame(frame_number, vec![(0, p0), (1, p1)]));
+    }
+    let settings = settings_two();
+    let model = build_match_model(
+        Some(&settings),
+        None,
+        &frames,
+        None,
+        &ModelOptions::default(),
+    )
+    .unwrap();
+    assert_eq!(model.camera_samples.len(), 100);
+    let last = model.camera_samples.last().unwrap();
+    assert!(last.cx > 80.0, "camera should follow the live player");
+    assert!(
+        last.cx < 250.0,
+        "dead player position should not pull the camera"
+    );
+    assert!(last.scale.is_finite() && last.scale > 0.0);
+
+    // A second live player keeps the camera between both fighters.
+    let mut frames = BTreeMap::new();
+    for frame_number in 0..20 {
+        let mut p0 = post();
+        p0.position_x = Some(0.0);
+        let mut p1 = post();
+        p1.position_x = Some(200.0);
+        frames.insert(frame_number, frame(frame_number, vec![(0, p0), (1, p1)]));
+    }
+    let model = build_match_model(
+        Some(&settings),
+        None,
+        &frames,
+        None,
+        &ModelOptions::default(),
+    )
+    .unwrap();
+    let last = model.camera_samples.last().unwrap();
+    assert!(last.cx > 0.0 && last.cx < 200.0);
+}
+
+#[test]
 fn detects_charging_smash_attack_frames() {
     let mut frames = BTreeMap::new();
     let counters = [1.0, 2.0, 2.0, 2.0, 3.0];

@@ -1,4 +1,4 @@
-use slp2svg::model::{build_match_model, MatchModel, ModelOptions};
+use slp2svg::model::{build_match_model, CameraSample, MatchModel, ModelOptions};
 use slp2svg::slippilab_assets::{load_character_pack, sample_pack_path};
 use slp2svg::slp::{
     Frame, GameEnd, ItemUpdate, Metadata, PlayerFrame, PlayerSetting, PostFrame, PreFrame,
@@ -569,23 +569,34 @@ fn repeated_pose_paths_are_shared_with_defs_and_use() {
     assert_valid_smil(&svg);
 }
 
+fn set_static_camera(model: &mut MatchModel, cx: f64, cy: f64, scale: f64) {
+    model.camera_samples = model.players[0]
+        .samples
+        .iter()
+        .map(|sample| CameraSample {
+            frame: sample.frame,
+            cx,
+            cy,
+            scale,
+        })
+        .collect();
+}
+
 #[test]
-fn camera_is_zoomed_and_offscreen_players_use_magnifier() {
-    let offscreen_frames = single_frames(3, 14, 0.0, |_| 500.0, |_| 0.0, |_| 1, |_| None);
-    let model = make_single_player_model(offscreen_frames, 31, 2, "Solo", 4);
-    let svg = render_match_svg(&model, &RenderOptions::default());
-    // Battlefield's unzoomed blastzone scale is 690/448 = 1.54017857.
-    let matrix_start = svg
-        .find("<g class=\"world\" transform=\"matrix(")
-        .expect("missing world transform")
-        + "<g class=\"world\" transform=\"matrix(".len();
-    let scale: f64 = svg[matrix_start..]
-        .split(' ')
-        .next()
-        .unwrap()
-        .parse()
-        .unwrap();
-    assert!(scale > 1.6, "expected zoomed-in camera scale, got {scale}");
+fn camera_follows_players_and_offscreen_players_use_magnifier() {
+    let mut offscreen_model = make_single_player_model(
+        single_frames(3, 14, 0.0, |_| 500.0, |_| 0.0, |_| 1, |_| None),
+        31,
+        2,
+        "Solo",
+        4,
+    );
+    set_static_camera(&mut offscreen_model, 0.0, 0.0, 2.0);
+    let svg = render_match_svg(&offscreen_model, &RenderOptions::default());
+    assert!(svg.contains("<g class=\"camera-root\" transform=\"translate(365 300)\">"));
+    assert!(svg.contains("<g class=\"camera-scale\" transform=\"scale(2 2)\">"));
+    assert!(svg.contains("<g class=\"camera-pan\" transform=\"translate(0 0)\">"));
+    assert!(svg.contains("<g class=\"world\">"));
     assert!(svg.contains("<g class=\"magnifiers\">"));
     assert!(svg.contains("<g class=\"magnifier\" data-player=\"0\" opacity=\"1\">"));
     assert!(svg.contains("<clipPath id=\"mc0\"><circle cx=\"0\" cy=\"0\" r=\"27\"/></clipPath>"));
@@ -598,18 +609,55 @@ fn camera_is_zoomed_and_offscreen_players_use_magnifier() {
     let visible_svg = render_match_svg(&visible_model, &RenderOptions::default());
     assert!(!visible_svg.contains("class=\"magnifier\""));
 
-    let dead_frames = single_frames(
-        3,
-        4, // DeadUpStar
-        0.0,
-        |_| 500.0,
-        |_| 0.0,
-        |_| 1,
-        |_| None,
+    let mut dead_model = make_single_player_model(
+        single_frames(3, 4, 0.0, |_| 500.0, |_| 0.0, |_| 1, |_| None),
+        31,
+        2,
+        "Solo",
+        4,
     );
-    let dead_model = make_single_player_model(dead_frames, 31, 2, "Solo", 4);
+    set_static_camera(&mut dead_model, 0.0, 0.0, 2.0);
     let dead_svg = render_match_svg(&dead_model, &RenderOptions::default());
     assert!(!dead_svg.contains("class=\"magnifier\""));
+}
+
+#[test]
+fn follow_camera_animates_when_players_move() {
+    let mut frames = BTreeMap::new();
+    for frame_number in 0..100 {
+        let post = single_post(frame_number, 14, frame_number as f64 * 2.0, 0.0, 1);
+        let mut players = BTreeMap::new();
+        players.insert(
+            0,
+            PlayerFrame {
+                pre: None,
+                post: Some(post),
+            },
+        );
+        frames.insert(
+            frame_number,
+            Frame {
+                frame: Some(frame_number),
+                players,
+                ..Default::default()
+            },
+        );
+    }
+    let model = make_single_player_model(frames, 31, 2, "Solo", 4);
+    assert!(model.camera_samples.len() >= 2);
+    let first = model.camera_samples.first().unwrap();
+    let last = model.camera_samples.last().unwrap();
+    assert!(last.cx > first.cx + 50.0);
+    let svg = render_match_svg(&model, &RenderOptions::default());
+    assert!(svg.contains("<g class=\"camera-scale\" transform=\"scale("));
+    assert!(svg.contains("<g class=\"camera-pan\" transform=\"translate("));
+    let camera_section = &svg
+        [svg.find("<g class=\"camera-root\"").unwrap()..svg.find("<g class=\"world\">").unwrap()];
+    assert!(camera_section.contains("<animateTransform attributeName=\"transform\" type=\"scale\""));
+    assert!(
+        camera_section.contains("<animateTransform attributeName=\"transform\" type=\"translate\"")
+    );
+    assert_valid_smil(&svg);
 }
 
 #[test]
