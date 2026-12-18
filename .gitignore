@@ -1,0 +1,4 @@
+/target/
+renders/
+*.log
+.DS_Store

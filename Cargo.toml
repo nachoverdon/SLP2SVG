@@ -1,0 +1,28 @@
+[package]
+name = "slp2svg"
+version = "1.0.0"
+edition = "2021"
+description = "Convert Slippi (Super Smash Bros. Melee) .slp replays into self-contained animated SVGs."
+license = "MIT"
+default-run = "slp2svg"
+
+[lib]
+name = "slp2svg"
+path = "src/lib.rs"
+
+[[bin]]
+name = "slp2svg"
+path = "src/main.rs"
+
+[[bin]]
+name = "make_demo"
+path = "src/bin/make_demo.rs"
+
+[dependencies]
+flate2 = "1.1.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
