@@ -57,7 +57,8 @@ fn cli_help_and_argument_validation() {
     assert_eq!(help.status.code(), Some(0));
     let stdout = stdout_text(&help);
     assert!(stdout.contains("Usage:"));
-    assert!(stdout.contains("--include-countdown"));
+    assert!(!stdout.contains("--include-countdown"));
+    assert!(!stdout.contains("--skip-countdown"));
     assert!(stdout.contains("default 900, capped at 900"));
 
     let missing = run_cli(&[]);
@@ -167,30 +168,6 @@ fn renders_real_replay_end_to_end_with_exact_assets_and_live_hud() {
     assert!(svg.contains("class=\"timeline-knob\""));
     assert!(svg.contains("dur=\"186.300s\""));
     assert!(svg.contains("<animate attributeName=\"opacity\" values=\"1;0.983;"));
-    fs::remove_dir_all(&dir).ok();
-}
-
-#[test]
-fn skip_countdown_starts_at_frame_zero() {
-    let sample = sample_replay();
-    if !sample.exists() {
-        return;
-    }
-    let dir = temp_dir("skip-countdown");
-    let output_path = dir.join("match.svg");
-    let result = run_cli(&[
-        &sample.to_string_lossy(),
-        "-o",
-        &output_path.to_string_lossy(),
-        "--skip-countdown",
-        "--json",
-    ]);
-    assert_eq!(result.status.code(), Some(0), "{}", stderr_text(&result));
-    let summary = stdout_text(&result);
-    assert!(summary.contains("\"firstFrame\": 0"));
-    assert!(summary.contains("\"lastFrame\": 10875"));
-    assert!(summary.contains("\"frameCount\": 10876"));
-    assert!(summary.contains("\"durationSeconds\": 181.25,"));
     fs::remove_dir_all(&dir).ok();
 }
 

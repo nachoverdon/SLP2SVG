@@ -9,23 +9,10 @@ use crate::stages::{
 };
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ModelOptions {
     pub from_frame: Option<i64>,
     pub to_frame: Option<i64>,
-    /// Include the negative pre-game countdown frames (READY/GO). Enabled by
-    /// default so the animation starts with the real game intro.
-    pub include_countdown: bool,
-}
-
-impl Default for ModelOptions {
-    fn default() -> Self {
-        Self {
-            from_frame: None,
-            to_frame: None,
-            include_countdown: true,
-        }
-    }
 }
 
 /// Number of 60 fps frames over which a dead fighter fades to transparent.
@@ -721,22 +708,7 @@ pub fn build_match_model(
 
     let available_first = entries[0].0;
     let available_last = entries[entries.len() - 1].0;
-    let include_countdown = options.include_countdown;
-
-    let mut first_frame: i64 = match options.from_frame {
-        Some(value) => value,
-        None => {
-            let mut value = if include_countdown {
-                available_first as i64
-            } else {
-                (available_first as i64).max(0)
-            };
-            if !include_countdown && value > available_last as i64 {
-                value = available_first as i64;
-            }
-            value
-        }
-    };
+    let mut first_frame: i64 = options.from_frame.unwrap_or(available_first as i64);
     let mut last_frame: i64 = options.to_frame.unwrap_or(available_last as i64);
     first_frame = first_frame.max(available_first as i64);
     last_frame = last_frame.min(available_last as i64);

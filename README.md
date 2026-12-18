@@ -10,7 +10,7 @@ No GitHub upload, no tokens, no network calls at runtime: the replay is read loc
 
 ## What the SVG shows
 
-- **Full match, start to finish** — every gameplay frame, including the pre-game READY/GO countdown frames, looping at real-time 60 fps with a 3 second hold on the final frame before restarting. Pass `--skip-countdown` to start at frame 0 instead; `--include-countdown` is accepted for compatibility and is the default.
+- **Full match, start to finish** — every gameplay frame, including the pre-game READY/GO countdown frames, looping at real-time 60 fps with a 3 second hold on the final frame before restarting.
 - **Exact SlippiLab vector fighters** — character poses come from the real SlippiLab `.lab` vector packs (all 27 characters, including separate Ice Climbers follower rendering). Each frame uses the pack's exact SVG path for the current action state and state frame, with discrete SMIL transitions, proper facing, up-B/DamageFlyRoll rotation, shield circles and Fox/Falco shine rings. During death animations (including star KO) the fighter fades to transparent, stays hidden while dead, and returns on the angel platform during Rebirth/RebirthWait.
 - **Accurate stages, six supported stages only** — Battlefield, Final Destination, Yoshi's Story, Dream Land, Pokémon Stadium (frozen layout) and Fountain of Dreams. Geometry matches SlippiLab's stage definitions. Fountain of Dreams' side platforms move over time from the replay's stage events, and Yoshi's Story's Randall moves along its per-frame path. Blastzone guide lines are not drawn. Any other stage fails with a clear unsupported-stage error instead of a fallback.
 - **Projectiles and items** — Fox/Falco lasers, Dr. Mario's pills, fireballs, needles, eggs, turnips, Samus's projectiles and other projectile entries are drawn from the replay's item stream and move with their recorded positions. Cosmetic item entries with no useful visual (shadows, capes, the Fox/Falco blaster prop) are skipped.
@@ -65,12 +65,6 @@ cargo run --release -- ../test.slp -o out/test-match.svg
 #   5.53 MB SVG in 0.58s
 ```
 
-Generate a synthetic 10-second demo match (no replay needed) and open `assets/demo.svg`:
-
-```bash
-cargo run --release --bin make_demo
-```
-
 ## Options
 
 | Option | Description |
@@ -79,8 +73,6 @@ cargo run --release --bin make_demo
 | `--width <px>` | SVG width attribute (default `900`, capped at `900`). |
 | `--height <px>` | SVG height attribute (default proportional to the 730×600 viewBox). |
 | `--from <frame>` / `--to <frame>` | Render only a frame window (clamped to the available frames). |
-| `--skip-countdown` | Omit negative pre-game frames and start at frame 0 (countdown is included by default). |
-| `--include-countdown` | Accepted for compatibility; countdown frames are included by default. |
 | `--watch <dir>` | Watch a replay folder and render every new/modified stable `.slp` to `--out` (default `./renders`). |
 | `--poll <ms>` / `--stability <ms>` | Watch scan interval (default `1000`) and how long a file must stay unchanged before rendering (default `4000`). |
 | `--json` | Print a machine-readable summary to stdout. |
@@ -125,11 +117,10 @@ src/
   stages.rs           exact geometry for the six supported stages, FoD constants and Randall path
   svg.rs              SVG renderer (world, stage, fighters, items, HUD, timeline, theme CSS, SMIL retiming)
   watch.rs            polling folder watcher (local output only)
+  path_opt.rs         compact SVG path re-encoder (rounding + relative commands)
   util.rs             JS-compatible number/date formatting, escaping and path helpers
-  bin/make_demo.rs    synthetic 10-second match -> assets/demo.svg
 assets/
   slippilab/          SlippiLab character packs (`*.lab.gz`), action names and MIT license
-  demo.svg            generated synthetic demo
 test/
   CriminalOblongWorm.slp
   model.rs, svg.rs, integration.rs

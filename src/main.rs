@@ -23,8 +23,6 @@ Options:
   --height <px>                SVG height attribute (default proportional to viewBox)
   --from <frame>               First frame to render (default: the first available frame)
   --to <frame>                 Last frame to render (default: the last available frame)
-  --skip-countdown             Omit pre-game countdown frames (start at frame 0 instead)
-  --include-countdown          Accepted for compatibility (countdown is included by default)
   --max-pose-keyframes <n>     Accepted for compatibility (exact poses are always kept)
   --max-position-keyframes <n> Accepted for compatibility (exact positions are always kept)
   --no-trails                  Accepted for compatibility (trails are never drawn)
@@ -55,7 +53,6 @@ struct CliOptions {
     watch: Option<String>,
     poll: Option<String>,
     stability: Option<String>,
-    include_countdown: bool,
     no_trails: bool,
     json: bool,
     quiet: bool,
@@ -70,8 +67,6 @@ fn option_key(flag: &str) -> Option<&'static str> {
         "--height" => "height",
         "--from" => "from",
         "--to" => "to",
-        "--include-countdown" => "includeCountdown",
-        "--skip-countdown" => "skipCountdown",
         "--max-pose-keyframes" => "maxPoseKeyframes",
         "--max-position-keyframes" => "maxPositionKeyframes",
         "--no-trails" => "noTrails",
@@ -87,16 +82,11 @@ fn option_key(flag: &str) -> Option<&'static str> {
 }
 
 fn is_flag_key(key: &str) -> bool {
-    matches!(
-        key,
-        "includeCountdown" | "skipCountdown" | "noTrails" | "json" | "quiet" | "help" | "version"
-    )
+    matches!(key, "noTrails" | "json" | "quiet" | "help" | "version")
 }
 
 fn set_flag(options: &mut CliOptions, key: &str) {
     match key {
-        "includeCountdown" => options.include_countdown = true,
-        "skipCountdown" => options.include_countdown = false,
         "noTrails" => options.no_trails = true,
         "json" => options.json = true,
         "quiet" => options.quiet = true,
@@ -123,10 +113,7 @@ fn set_value(options: &mut CliOptions, key: &str, value: String) {
 }
 
 fn parse_args(args: &[String]) -> Result<CliOptions, String> {
-    let mut options = CliOptions {
-        include_countdown: true,
-        ..Default::default()
-    };
+    let mut options = CliOptions::default();
     let mut i = 0usize;
     while i < args.len() {
         let arg = &args[i];
@@ -507,7 +494,6 @@ fn main() -> ExitCode {
     }
     input_options.from_frame = from_frame;
     input_options.to_frame = to_frame;
-    input_options.include_countdown = options.include_countdown;
 
     if let Some(watch_dir) = &options.watch {
         let out_dir = resolve_path(options.out.as_deref().unwrap_or("./renders"));

@@ -105,15 +105,8 @@ fn single_settings(stage_id: i32, character_id: i32) -> Settings {
 }
 
 #[test]
-fn builds_model_over_gameplay_window_and_can_skip_countdown() {
+fn builds_model_over_gameplay_window() {
     let mut frames = BTreeMap::new();
-    let mut p = post();
-    p.position_x = Some(-100.0);
-    frames.insert(-2, frame(-2, vec![(0, p)]));
-    let mut p = post();
-    p.position_x = Some(-90.0);
-    frames.insert(-1, frame(-1, vec![(0, p)]));
-
     let mut p0 = post();
     p0.position_x = Some(-10.0);
     let mut p1 = post();
@@ -173,10 +166,7 @@ fn builds_model_over_gameplay_window_and_can_skip_countdown() {
         Some(&metadata),
         &frames,
         Some(&game_end),
-        &ModelOptions {
-            include_countdown: false,
-            ..Default::default()
-        },
+        &ModelOptions::default(),
     )
     .unwrap();
 
@@ -210,7 +200,7 @@ fn builds_model_over_gameplay_window_and_can_skip_countdown() {
     );
     assert_eq!(
         fox.samples.iter().map(|s| s.prev_x).collect::<Vec<_>>(),
-        vec![-90.0, -10.0, 0.0, 10.0]
+        vec![-10.0, -10.0, 0.0, 10.0]
     );
     assert_eq!(fox.samples[2].facing, -1);
     assert_eq!(fox.final_stocks, 3);
@@ -328,7 +318,7 @@ fn tracks_action_start_inputs_hurtbox_and_l_cancel() {
 }
 
 #[test]
-fn include_countdown_and_clamp_to_available_data() {
+fn countdown_frames_and_clamp_to_available_data() {
     let mut frames = BTreeMap::new();
     for (frame_number, x) in [(-2, -100.0), (-1, -90.0), (0, 0.0), (1, 5.0)] {
         let mut p = post();
@@ -341,10 +331,7 @@ fn include_countdown_and_clamp_to_available_data() {
         None,
         &frames,
         None,
-        &ModelOptions {
-            include_countdown: true,
-            ..Default::default()
-        },
+        &ModelOptions::default(),
     )
     .unwrap();
     assert_eq!(with_countdown.first_frame, -2);
@@ -360,7 +347,6 @@ fn include_countdown_and_clamp_to_available_data() {
         &ModelOptions {
             from_frame: Some(0),
             to_frame: Some(999),
-            include_countdown: false,
         },
     )
     .unwrap();
@@ -407,10 +393,7 @@ fn derives_state_age_when_counters_missing_and_ignores_invalid_positions() {
         None,
         &frames,
         None,
-        &ModelOptions {
-            include_countdown: true,
-            ..Default::default()
-        },
+        &ModelOptions::default(),
     )
     .unwrap();
     assert_eq!(model.stage.name, "Final Destination");
@@ -462,19 +445,6 @@ fn pre_game_countdown_is_included_by_default() {
             .collect::<Vec<_>>(),
         vec![-3, -2, -1, 0, 1]
     );
-    let skipped = build_match_model(
-        Some(&settings),
-        None,
-        &frames,
-        None,
-        &ModelOptions {
-            include_countdown: false,
-            ..Default::default()
-        },
-    )
-    .unwrap();
-    assert_eq!(skipped.first_frame, 0);
-    assert_eq!(skipped.last_frame, 1);
 }
 
 #[test]
@@ -543,7 +513,6 @@ fn death_fades_opacity_and_respawn_restores_it() {
         &ModelOptions {
             from_frame: Some(30),
             to_frame: Some(70),
-            include_countdown: true,
         },
     )
     .unwrap();
@@ -723,7 +692,6 @@ fn fountain_of_dreams_platform_timeline_carries_pre_window_heights() {
         &ModelOptions {
             from_frame: Some(2),
             to_frame: Some(4),
-            include_countdown: false,
         },
     )
     .unwrap();
@@ -787,7 +755,7 @@ fn ice_climbers_followers_use_nana_shade_and_previous_positions() {
         &frames,
         None,
         &ModelOptions {
-            include_countdown: false,
+            from_frame: Some(0),
             ..Default::default()
         },
     )
@@ -869,7 +837,6 @@ fn tracks_projectile_items_and_clips_to_window() {
         &ModelOptions {
             from_frame: Some(1),
             to_frame: Some(2),
-            include_countdown: false,
         },
     )
     .unwrap();
@@ -909,7 +876,6 @@ fn useful_errors_and_formatting() {
         &ModelOptions {
             from_frame: Some(10),
             to_frame: Some(20),
-            include_countdown: false,
         },
     )
     .err()
