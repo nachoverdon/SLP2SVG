@@ -199,7 +199,10 @@ fn read_f64_be(buf: &[u8], offset: usize) -> Option<f64> {
 
 fn c_string(bytes: &[u8], to_halfwidth: bool) -> String {
     let end = bytes.iter().position(|b| *b == 0).unwrap_or(bytes.len());
-    let decoded = String::from_utf8_lossy(&bytes[..end]).into_owned();
+    // Slippi settings names/connect codes are stored in CP932 (Shift_JIS with
+    // Windows extensions), not UTF-8.
+    let (decoded, _, _) = encoding_rs::SHIFT_JIS.decode(&bytes[..end]);
+    let decoded = decoded.into_owned();
     if to_halfwidth {
         to_halfwidth_str(&decoded)
     } else {
@@ -940,5 +943,16 @@ pub fn parse_slp(data: &[u8]) -> ParsedReplay {
         settings: state.settings,
         frames: state.frames,
         game_end: state.game_end,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_cp932_connect_codes_and_fullwidth_names() {
+        assert_eq!(c_string(b"BAZ\x81\x94701\0", true), "BAZ#701");
+        assert_eq!(c_string(b"\x82\x60bazoo\0", true), "Abazoo");
     }
 }
