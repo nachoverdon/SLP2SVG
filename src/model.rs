@@ -15,6 +15,10 @@ pub struct ModelOptions {
     pub to_frame: Option<i64>,
 }
 
+/// Maximum supported frame span (100 minutes at 60 fps) to guard against
+/// crafted replays with extreme frame gaps.
+pub const MAX_FRAME_SPAN: i64 = 360_000;
+
 /// Number of 60 fps frames over which a dead fighter fades to transparent.
 const DEATH_FADE_FRAMES: f64 = 60.0;
 
@@ -359,7 +363,7 @@ fn build_sample(
 
     let same_state = tracker.map(|t| t.state_id == state_id).unwrap_or(false);
     let delta = tracker
-        .map(|t| (frame_number - t.frame).max(1) as f64)
+        .map(|t| (frame_number as i64 - t.frame as i64).max(1) as f64)
         .unwrap_or(0.0);
     let state_frame = if let Some(counter) = counter {
         if counter >= 0.0 {
@@ -747,7 +751,7 @@ fn death_opacity(
     }
     let elapsed = match progress.get(&key).copied() {
         Some((previous_frame, previous_elapsed)) => {
-            previous_elapsed + (frame_number - previous_frame).max(1) as f64
+            previous_elapsed + (frame_number as i64 - previous_frame as i64).max(1) as f64
         }
         None => 0.0,
     };
@@ -787,6 +791,12 @@ pub fn build_match_model(
     }
     let first_frame = first_frame as i32;
     let last_frame = last_frame as i32;
+    let span_frames = (last_frame as i64 - first_frame as i64).max(0);
+    if span_frames > MAX_FRAME_SPAN {
+        return Err(format!(
+            "Frame span {span_frames} exceeds maximum supported span ({MAX_FRAME_SPAN})."
+        ));
+    }
 
     let configured = configured_players(settings, &entries);
     let is_teams = settings.is_teams;
@@ -980,7 +990,7 @@ pub fn build_match_model(
         player.color = scheme.light;
     }
 
-    let span_frames = (last_frame - first_frame).max(0);
+    let span_frames = (last_frame as i64 - first_frame as i64).max(0);
     let duration_seconds = (span_frames as f64 / 60.0).max(1.0 / 60.0);
     let fod_platforms = if stage.dynamic == Some(StageDynamic::Fod) {
         Some(fod_platform_timeline(&entries, first_frame, last_frame))
@@ -1001,7 +1011,7 @@ pub fn build_match_model(
         played_on: metadata.and_then(|m| m.played_on.clone()),
         first_frame,
         last_frame,
-        frame_count: span_frames + 1,
+        frame_count: (span_frames + 1) as i32,
         duration_seconds,
         game_end: game_end.cloned(),
         fod_platforms,

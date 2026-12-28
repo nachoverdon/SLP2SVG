@@ -1104,3 +1104,25 @@ fn spacie_up_b_and_damage_fly_roll_rotations() {
     ));
     assert_valid_smil(&svg);
 }
+
+#[test]
+fn handles_multibyte_start_at_and_xml_control_chars_safely() {
+    let mut model = make_model(3, "P\x01\x0b\x1b1", 31);
+    // Multi-byte UTF-8 characters straddling byte offsets 4, 7, 10, 13, 16.
+    model.start_at = Some("éé-é-éTé:é:éZ\x02".to_string());
+    let svg = render_match_svg(&model, &RenderOptions::default());
+    assert!(!svg.contains('\x01'));
+    assert!(!svg.contains('\x02'));
+    assert!(!svg.contains('\x0b'));
+    assert!(!svg.contains('\x1b'));
+    assert!(svg.contains("class=\"replay-date\""));
+}
+
+#[test]
+fn render_randall_skips_extreme_frame_spans() {
+    let mut model = make_model(3, "Solo", 8);
+    model.first_frame = -1_000_000_000;
+    model.last_frame = 1_500_000_000;
+    let svg = render_match_svg(&model, &RenderOptions::default());
+    assert!(!svg.contains("class=\"randall\""));
+}

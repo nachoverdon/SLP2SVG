@@ -76,7 +76,7 @@ fn frame_time(frame: i32, first_frame: i32, last_frame: i32) -> f64 {
         return 0.0;
     }
     clamp(
-        (frame - first_frame) as f64 / (last_frame - first_frame) as f64,
+        (frame as i64 - first_frame as i64) as f64 / (last_frame as i64 - first_frame as i64) as f64,
         0.0,
         1.0,
     )
@@ -454,7 +454,11 @@ fn render_moving_fod_platform(
 }
 
 fn render_randall(match_model: &MatchModel, duration: &str) -> String {
-    let mut frames = Vec::new();
+    let span = match_model.last_frame as i64 - match_model.first_frame as i64;
+    if span < 0 || span > crate::model::MAX_FRAME_SPAN {
+        return String::new();
+    }
+    let mut frames = Vec::with_capacity((span + 1) as usize);
     for frame in match_model.first_frame..=match_model.last_frame {
         frames.push(frame);
     }
@@ -1231,7 +1235,7 @@ fn civil_from_days(days: i64) -> (i64, i64, i64) {
 }
 
 fn parse_iso_utc(raw: &str) -> Option<(i64, i64, i64, i64, i64)> {
-    if raw.len() < 19 {
+    if !raw.is_ascii() || raw.len() < 19 {
         return None;
     }
     let bytes = raw.as_bytes();

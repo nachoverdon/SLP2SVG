@@ -1004,3 +1004,21 @@ fn useful_errors_and_formatting() {
     assert_eq!(format_percent(Some(32.470001220703125)), "32.5%");
     assert_eq!(format_percent(None), "—");
 }
+
+#[test]
+fn rejects_excessive_frame_span_without_overflow() {
+    let settings = single_settings(8, 2); // Yoshi's Story
+    let mut frames = BTreeMap::new();
+    frames.insert(-1_000_000_000, frame(-1_000_000_000, vec![(0, post())]));
+    frames.insert(1_500_000_000, frame(1_500_000_000, vec![(0, post())]));
+    let error = build_match_model(
+        Some(&settings),
+        None,
+        &frames,
+        None,
+        &ModelOptions::default(),
+    )
+    .err()
+    .unwrap();
+    assert!(error.to_lowercase().contains("frame span"));
+}

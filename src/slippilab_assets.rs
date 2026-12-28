@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
 
 pub const MISSING: u16 = 0xffff;
+const MAX_LAB_PACK_BYTES: u64 = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct Animation {
@@ -156,6 +157,10 @@ pub fn parse_lab_pack(buffer: &[u8], file_path: &str) -> Result<LabPack, String>
     ensure_remaining(buffer, offset, 4, file_path)?;
     let path_count = read_u32(buffer, offset, file_path)?;
     offset += 4;
+    let min_paths_bytes = (path_count as usize)
+        .checked_mul(2)
+        .ok_or_else(|| format!("Invalid/truncated SlippiLab asset pack: {file_path}"))?;
+    ensure_remaining(buffer, offset, min_paths_bytes, file_path)?;
     let mut paths: Vec<Arc<str>> = Vec::with_capacity(path_count as usize);
     let mut interned_paths: HashMap<String, Arc<str>> = HashMap::new();
     for _ in 0..path_count {
@@ -231,13 +236,28 @@ pub fn load_character_pack_from(
     let file_bytes = fs::read(&file_path)
         .map_err(|err| format!("Failed to read {}: {err}", file_path.display()))?;
     let bytes = if file_path.extension().and_then(|ext| ext.to_str()) == Some("gz") {
-        let mut decoder = GzDecoder::new(&file_bytes[..]);
+        let decoder = GzDecoder::new(&file_bytes[..]);
         let mut out = Vec::new();
         decoder
+            .take(MAX_LAB_PACK_BYTES + 1)
             .read_to_end(&mut out)
             .map_err(|err| format!("Failed to decompress {}: {err}", file_path.display()))?;
+        if (out.len() as u64) > MAX_LAB_PACK_BYTES {
+            return Err(format!(
+                "Decompressed SlippiLab asset pack exceeds {} bytes: {}",
+                MAX_LAB_PACK_BYTES,
+                file_path.display()
+            ));
+        }
         out
     } else {
+        if (file_bytes.len() as u64) > MAX_LAB_PACK_BYTES {
+            return Err(format!(
+                "SlippiLab asset pack exceeds {} bytes: {}",
+                MAX_LAB_PACK_BYTES,
+                file_path.display()
+            ));
+        }
         file_bytes
     };
     let pack = Arc::new(parse_lab_pack(&bytes, &file_path.to_string_lossy())?);
@@ -285,4 +305,24 @@ pub fn sample_pack_path(
             .unwrap_or_else(|| Arc::from(""))
     };
     (Some(animation.name.clone()), candidate.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_forged_path_count_before_allocating() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(b"MLAB");
+        buf.extend_from_slice(&1u32.to_le_bytes()); // version
+        buf.extend_from_slice(&1.0f32.to_le_bytes()); // scale
+        buf.extend_from_slice(&0.0f32.to_le_bytes()); // shield_offset_x
+        buf.extend_from_slice(&0.0f32.to_le_bytes()); // shield_offset_y
+        buf.extend_from_slice(&10.0f32.to_le_bytes()); // shield_size
+        buf.extend_from_slice(&0u16.to_le_bytes()); // action_count
+        buf.extend_from_slice(&0u16.to_le_bytes()); // animation_count
+        buf.extend_from_slice(&u32::MAX.to_le_bytes()); // forged path_count
+        assert!(parse_lab_pack(&buf, "forged.lab").is_err());
+    }
 }

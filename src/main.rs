@@ -3,7 +3,7 @@ use slp2svg::replay::read_replay;
 use slp2svg::svg::{render_match_svg, RenderOptions};
 use slp2svg::util::{
     escape_json, file_basename, file_stem, find_slp_files, fixed, format_clock, format_with_commas,
-    json_number, looks_like_svg, resolve_path, round_half_up,
+    json_number, looks_like_svg, resolve_path, round_half_up, sanitize_terminal, write_file_safe,
 };
 use slp2svg::watch::watch_replays;
 use std::fs;
@@ -348,14 +348,11 @@ fn run_render(
             if match_model.game_end.is_none() {
                 eprintln!(
                     "Warning: {} has no Game End event; rendering anyway (the replay may be incomplete).",
-                    file_basename(input)
+                    sanitize_terminal(&file_basename(input))
                 );
             }
             let svg = render_match_svg(&match_model, render_options);
-            if let Some(parent) = output.parent() {
-                fs::create_dir_all(parent).map_err(|err| format!("{err}"))?;
-            }
-            fs::write(output, &svg).map_err(|err| format!("{err}"))?;
+            write_file_safe(output, svg.as_bytes())?;
             let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
             let elapsed_ms = round_half_up(elapsed_ms) as i64;
             let bytes = svg.as_bytes().len();
@@ -385,13 +382,23 @@ fn run_render(
                 let matchup = match_model
                     .players
                     .iter()
-                    .map(|player| format!("{} ({})", player.name, player.character))
+                    .map(|player| {
+                        format!(
+                            "{} ({})",
+                            sanitize_terminal(&player.name),
+                            sanitize_terminal(&player.character)
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join(" vs ");
-                println!("Rendered {} -> {}", file_basename(input), output.display());
+                println!(
+                    "Rendered {} -> {}",
+                    sanitize_terminal(&file_basename(input)),
+                    sanitize_terminal(&output.display().to_string())
+                );
                 println!(
                     "  {} · {} frames ({}) · {}",
-                    match_model.stage.name,
+                    sanitize_terminal(match_model.stage.name),
                     format_with_commas(match_model.frame_count as usize),
                     format_clock(match_model.duration_seconds),
                     matchup
@@ -407,7 +414,11 @@ fn run_render(
         })();
         if let Err(error) = render_result {
             failed = true;
-            eprintln!("Failed to render {}: {}", file_basename(input), error);
+            eprintln!(
+                "Failed to render {}: {}",
+                sanitize_terminal(&file_basename(input)),
+                sanitize_terminal(&error)
+            );
         }
     }
 

@@ -6,6 +6,7 @@ use crate::replay::read_replay;
 use crate::svg::{render_match_svg, RenderOptions};
 use crate::util::{
     file_basename, file_stem, find_slp_files, fixed, format_with_commas, resolve_path,
+    sanitize_terminal, write_file_safe,
 };
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -44,8 +45,8 @@ pub fn watch_replays<F: FnMut(&str)>(
 
     log(&format!(
         "Watching {} for .slp files (output: {})",
-        root.display(),
-        resolved_out.display()
+        sanitize_terminal(&root.display().to_string()),
+        sanitize_terminal(&resolved_out.display().to_string())
     ));
     log("Press Ctrl+C to stop.");
 
@@ -54,7 +55,7 @@ pub fn watch_replays<F: FnMut(&str)>(
         let files = match find_slp_files(&root, true) {
             Ok(files) => files,
             Err(err) => {
-                eprintln!("Scan failed: {err}");
+                eprintln!("Scan failed: {}", sanitize_terminal(&err));
                 Vec::new()
             }
         };
@@ -111,32 +112,46 @@ pub fn watch_replays<F: FnMut(&str)>(
                 if match_model.game_end.is_none() {
                     eprintln!(
                         "Warning: {} has no Game End event; rendering anyway (the replay may be incomplete).",
-                        file_basename(file)
+                        sanitize_terminal(&file_basename(file))
                     );
                 }
                 let svg = render_match_svg(&match_model, render_options);
-                let output = resolved_out.join(format!("{}.svg", file_stem(file)));
-                fs::write(&output, svg.as_bytes()).map_err(|err| err.to_string())?;
+                let relative = file.strip_prefix(&root).unwrap_or(file.as_path());
+                let parent = relative.parent().unwrap_or_else(|| Path::new(""));
+                let output = resolved_out
+                    .join(parent)
+                    .join(format!("{}.svg", file_stem(file)));
+                write_file_safe(&output, svg.as_bytes())?;
                 let players = match_model
                     .players
                     .iter()
-                    .map(|player| format!("{} ({})", player.name, player.character))
+                    .map(|player| {
+                        format!(
+                            "{} ({})",
+                            sanitize_terminal(&player.name),
+                            sanitize_terminal(&player.character)
+                        )
+                    })
                     .collect::<Vec<_>>()
                     .join(" vs ");
                 let bytes = svg.as_bytes().len() as f64;
                 log(&format!(
                     "Rendered {} -> {} | {} | {} | {} frames | {} MB",
-                    file_basename(file),
-                    output.display(),
+                    sanitize_terminal(&file_basename(file)),
+                    sanitize_terminal(&output.display().to_string()),
                     players,
-                    match_model.stage.name,
+                    sanitize_terminal(match_model.stage.name),
                     format_with_commas(match_model.frame_count as usize),
                     fixed(bytes / 1_000_000.0, 2)
                 ));
                 Ok(())
             })();
             if let Err(error) = result {
-                eprintln!("Failed to render {}: {}", file_basename(file), error);
+                eprintln!(
+                    "Failed to render {}: {}",
+                    sanitize_terminal(&file_basename(file)),
+                    sanitize_terminal(&error)
+                );
             }
         }
         sleep(poll_ms);

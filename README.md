@@ -22,7 +22,7 @@ The SVG uses only embedded SMIL animation and CSS, with no scripts or external r
 - Rust 1.80 or newer (built with stable Rust 1.100)
 - A Slippi `.slp` replay (Project Slippi / Slippi Launcher / Dolphin netplay)
 
-The only crate dependency is `flate2` for gzip-compressed SlippiLab packs.
+The crate dependencies are `flate2` (for gzip-compressed SlippiLab packs) and `encoding_rs` (for CP932/Shift_JIS Slippi settings strings).
 
 ## Build and install
 

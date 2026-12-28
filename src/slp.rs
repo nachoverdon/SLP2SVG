@@ -123,6 +123,11 @@ pub struct ParsedReplay {
     pub game_end: Option<GameEnd>,
 }
 
+const MAX_SPLIT_BUFFER_BYTES: usize = 16 * 1024 * 1024;
+const MAX_UBJSON_DEPTH: usize = 32;
+const MAX_UBJSON_ELEMENTS: usize = 100_000;
+const MAX_UBJSON_STRING_BYTES: usize = 1024 * 1024;
+
 fn read_u8(buf: &[u8], offset: usize) -> Option<u8> {
     buf.get(offset).copied()
 }
@@ -132,21 +137,21 @@ fn read_i8(buf: &[u8], offset: usize) -> Option<i8> {
 }
 
 fn read_u16_be(buf: &[u8], offset: usize) -> Option<u16> {
-    if offset + 2 > buf.len() {
+    if offset.checked_add(2)? > buf.len() {
         return None;
     }
     Some(u16::from_be_bytes([buf[offset], buf[offset + 1]]))
 }
 
 fn read_i16_be(buf: &[u8], offset: usize) -> Option<i16> {
-    if offset + 2 > buf.len() {
+    if offset.checked_add(2)? > buf.len() {
         return None;
     }
     Some(i16::from_be_bytes([buf[offset], buf[offset + 1]]))
 }
 
 fn read_u32_be(buf: &[u8], offset: usize) -> Option<u32> {
-    if offset + 4 > buf.len() {
+    if offset.checked_add(4)? > buf.len() {
         return None;
     }
     Some(u32::from_be_bytes([
@@ -162,7 +167,7 @@ fn read_i32_be(buf: &[u8], offset: usize) -> Option<i32> {
 }
 
 fn read_i64_be(buf: &[u8], offset: usize) -> Option<i64> {
-    if offset + 8 > buf.len() {
+    if offset.checked_add(8)? > buf.len() {
         return None;
     }
     Some(i64::from_be_bytes([
@@ -182,7 +187,7 @@ fn read_f32_be(buf: &[u8], offset: usize) -> Option<f64> {
 }
 
 fn read_f64_be(buf: &[u8], offset: usize) -> Option<f64> {
-    if offset + 8 > buf.len() {
+    if offset.checked_add(8)? > buf.len() {
         return None;
     }
     Some(f64::from_be_bytes([
@@ -288,10 +293,11 @@ fn parse_game_start(buf: &[u8]) -> (Settings, (u8, u8, u8)) {
 }
 
 fn read_slice(buf: &[u8], start: usize, length: usize) -> Option<&[u8]> {
-    if start + length > buf.len() {
+    let end = start.checked_add(length)?;
+    if end > buf.len() {
         None
     } else {
-        Some(&buf[start..start + length])
+        Some(&buf[start..end])
     }
 }
 
@@ -574,7 +580,7 @@ fn parse_event_stream(
     state: &mut SlpParserState,
 ) {
     let mut read_position = raw_position;
-    let stop_at = (raw_position + raw_length).min(data.len());
+    let stop_at = raw_position.saturating_add(raw_length).min(data.len());
     let mut split_buffer: Vec<u8> = Vec::new();
 
     while read_position < stop_at {
@@ -604,7 +610,12 @@ fn parse_event_stream(
             }
             let end = (1 + size).min(raw_buffer.len());
             if end > 1 {
-                split_buffer.extend_from_slice(&raw_buffer[1..end]);
+                let chunk = &raw_buffer[1..end];
+                if split_buffer.len().saturating_add(chunk.len()) > MAX_SPLIT_BUFFER_BYTES {
+                    split_buffer.clear();
+                    break;
+                }
+                split_buffer.extend_from_slice(chunk);
             }
             if is_last {
                 let merged = std::mem::take(&mut split_buffer);
@@ -679,11 +690,42 @@ impl Ubjson {
 struct UbjsonDecoder<'a> {
     data: &'a [u8],
     pos: usize,
+    depth: usize,
+    elements: usize,
 }
 
 impl<'a> UbjsonDecoder<'a> {
     fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
+        Self {
+            data,
+            pos: 0,
+            depth: 0,
+            elements: 0,
+        }
+    }
+
+    fn charge_elements(&mut self, count: usize) -> Result<(), String> {
+        let next = self
+            .elements
+            .checked_add(count)
+            .ok_or_else(|| "UBJSON element limit exceeded".to_string())?;
+        if next > MAX_UBJSON_ELEMENTS {
+            return Err("UBJSON element limit exceeded".to_string());
+        }
+        self.elements = next;
+        Ok(())
+    }
+
+    fn enter_container(&mut self) -> Result<(), String> {
+        if self.depth >= MAX_UBJSON_DEPTH {
+            return Err("UBJSON nesting depth exceeded".to_string());
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    fn leave_container(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
     }
 
     fn parse(&mut self) -> Result<Ubjson, String> {
@@ -723,22 +765,23 @@ impl<'a> UbjsonDecoder<'a> {
     }
 
     fn read_exact(&mut self, len: usize) -> Result<&'a [u8], String> {
-        if self.pos + len > self.data.len() {
+        let end = self.pos.checked_add(len).ok_or("unexpected EOF")?;
+        if end > self.data.len() {
             return Err("unexpected EOF".to_string());
         }
-        let slice = &self.data[self.pos..self.pos + len];
-        self.pos += len;
+        let slice = &self.data[self.pos..end];
+        self.pos = end;
         Ok(slice)
     }
 
     fn parse_value(&mut self, forced: Option<u8>) -> Result<Ubjson, String> {
+        self.charge_elements(1)?;
         let marker = match forced {
+            Some(b'N') | None => self.next_marker()?,
             Some(marker) => marker,
-            None => self.next_marker()?,
         };
         match marker {
             b'Z' => Ok(Ubjson::Null),
-            b'N' => self.parse_value(None),
             b'T' => Ok(Ubjson::Bool(true)),
             b'F' => Ok(Ubjson::Bool(false)),
             b'i' => Ok(Ubjson::Int(self.read_exact(1)?[0] as i8 as i64)),
@@ -773,19 +816,29 @@ impl<'a> UbjsonDecoder<'a> {
                 Ok(Ubjson::Str(value.to_string()))
             }
             b'S' => {
-                let len = self.parse_length()?;
+                let len = self.parse_string_length()?;
                 let bytes = self.read_exact(len)?;
                 Ok(Ubjson::Str(String::from_utf8_lossy(bytes).into_owned()))
             }
             b'H' => {
-                let len = self.parse_length()?;
+                let len = self.parse_string_length()?;
                 let bytes = self.read_exact(len)?;
                 let text = String::from_utf8_lossy(bytes);
                 let value = text.parse::<f64>().unwrap_or(f64::NAN);
                 Ok(Ubjson::Float(value))
             }
-            b'[' => self.parse_array(),
-            b'{' => self.parse_object(),
+            b'[' => {
+                self.enter_container()?;
+                let result = self.parse_array();
+                self.leave_container();
+                result
+            }
+            b'{' => {
+                self.enter_container()?;
+                let result = self.parse_object();
+                self.leave_container();
+                result
+            }
             _ => Err(format!("unexpected UBJSON type {}", marker as char)),
         }
     }
@@ -793,10 +846,20 @@ impl<'a> UbjsonDecoder<'a> {
     fn parse_length(&mut self) -> Result<usize, String> {
         let value = self.parse_value(None)?;
         let count = match value {
-            Ubjson::Int(v) if v >= 0 => v as usize,
+            Ubjson::Int(v) if v >= 0 => {
+                usize::try_from(v).map_err(|_| "invalid length/count".to_string())?
+            }
             _ => return Err("invalid length/count".to_string()),
         };
         Ok(count)
+    }
+
+    fn parse_string_length(&mut self) -> Result<usize, String> {
+        let len = self.parse_length()?;
+        if len > MAX_UBJSON_STRING_BYTES || len > self.remaining() {
+            return Err("invalid string length".to_string());
+        }
+        Ok(len)
     }
 
     fn parse_descriptor(&mut self) -> Result<(Option<u8>, Option<usize>), String> {
@@ -819,16 +882,24 @@ impl<'a> UbjsonDecoder<'a> {
         if let Some(count) = count {
             if let Some(marker) = typed {
                 if marker == b'Z' {
+                    self.charge_elements(count)?;
                     values.extend(std::iter::repeat(Ubjson::Null).take(count));
                 } else if marker == b'T' || marker == b'F' {
+                    self.charge_elements(count)?;
                     let value = marker == b'T';
                     values.extend(std::iter::repeat(Ubjson::Bool(value)).take(count));
                 } else {
+                    if count > MAX_UBJSON_ELEMENTS.saturating_sub(self.elements) {
+                        return Err("UBJSON element limit exceeded".to_string());
+                    }
                     for _ in 0..count {
                         values.push(self.parse_value(Some(marker))?);
                     }
                 }
             } else {
+                if count > MAX_UBJSON_ELEMENTS.saturating_sub(self.elements) {
+                    return Err("UBJSON element limit exceeded".to_string());
+                }
                 for _ in 0..count {
                     values.push(self.parse_value(None)?);
                 }
@@ -850,7 +921,7 @@ impl<'a> UbjsonDecoder<'a> {
     }
 
     fn parse_key_string(&mut self) -> Result<String, String> {
-        let len = self.parse_length()?;
+        let len = self.parse_string_length()?;
         let bytes = self.read_exact(len)?;
         Ok(String::from_utf8_lossy(bytes).into_owned())
     }
@@ -859,6 +930,9 @@ impl<'a> UbjsonDecoder<'a> {
         let (typed, count) = self.parse_descriptor()?;
         let mut map = BTreeMap::new();
         if let Some(count) = count {
+            if count > MAX_UBJSON_ELEMENTS.saturating_sub(self.elements) {
+                return Err("UBJSON element limit exceeded".to_string());
+            }
             for _ in 0..count {
                 let key = self.parse_key_string()?;
                 let value = self.parse_value(typed)?;
@@ -915,11 +989,18 @@ pub fn parse_slp(data: &[u8]) -> ParsedReplay {
         } else {
             data.len().saturating_sub(raw_position)
         };
-        let metadata_position = raw_position + raw_length + 10;
-        if metadata_position < data.len() && data.len() > metadata_position + 1 {
-            let metadata_length = data.len() - metadata_position - 1;
-            metadata =
-                parse_metadata_value(&data[metadata_position..metadata_position + metadata_length]);
+        let metadata_position = raw_position
+            .checked_add(raw_length)
+            .and_then(|end| end.checked_add(10));
+        if let Some(metadata_position) = metadata_position {
+            if metadata_position < data.len() && data.len() > metadata_position + 1 {
+                let metadata_length = data.len() - metadata_position - 1;
+                metadata = parse_metadata_value(
+                    &data[metadata_position..metadata_position + metadata_length],
+                );
+            } else {
+                metadata = None;
+            }
         } else {
             metadata = None;
         }
@@ -954,5 +1035,49 @@ mod tests {
     fn decodes_cp932_connect_codes_and_fullwidth_names() {
         assert_eq!(c_string(b"BAZ\x81\x94701\0", true), "BAZ#701");
         assert_eq!(c_string(b"\x82\x60bazoo\0", true), "Abazoo");
+    }
+
+    #[test]
+    fn rejects_ubjson_forged_typed_array_count() {
+        // [$Z#L<i64::MAX>
+        let mut payload = vec![b'[', b'$', b'Z', b'#', b'L'];
+        payload.extend_from_slice(&i64::MAX.to_be_bytes());
+        let mut decoder = UbjsonDecoder::new(&payload);
+        assert!(decoder.parse().is_err());
+    }
+
+    #[test]
+    fn rejects_ubjson_excessive_nesting_depth() {
+        let mut payload = vec![b'['; MAX_UBJSON_DEPTH + 4];
+        payload.extend(std::iter::repeat(b']').take(MAX_UBJSON_DEPTH + 4));
+        let mut decoder = UbjsonDecoder::new(&payload);
+        assert!(decoder.parse().is_err());
+    }
+
+    #[test]
+    fn handles_forced_noop_ubjson_markers_without_recursing() {
+        let payload = vec![b'N', b'N', b'T'];
+        let mut decoder = UbjsonDecoder::new(&payload);
+        let parsed = decoder.parse_value(Some(b'N')).unwrap();
+        assert!(matches!(parsed, Ubjson::Bool(true)));
+    }
+
+    #[test]
+    fn stops_on_unbounded_split_message_buffer() {
+        let mut sizes = HashMap::new();
+        sizes.insert(0x10, 0x204);
+        // Many non-final split chunks carrying 0x200 bytes each.
+        let chunk_count = (MAX_SPLIT_BUFFER_BYTES / 0x200) + 4;
+        let mut data = Vec::with_capacity(chunk_count * 0x205);
+        for _ in 0..chunk_count {
+            data.push(0x10);
+            data.extend_from_slice(&[0u8; 0x200]);
+            data.extend_from_slice(&0x200u16.to_be_bytes());
+            data.push(0x36); // internal command
+            data.push(0x00); // is_last = false
+        }
+        let mut state = SlpParserState::new();
+        parse_event_stream(&data, 0, data.len(), &sizes, &mut state);
+        assert!(state.settings.is_none());
     }
 }
